@@ -31,3 +31,21 @@ vary by about 20 percent, so run it on yours.
 | methods | 63.5 | 61.4 | 1.03x |
 | primes | 104.7 | 28.5 | 3.68x |
 | strings | 72.7 | 60.9 | 1.20x |
+
+## HTTP
+
+`http/app.rspy` and `http/app.py` answer the same JSON with two workers. Run one of them, then load it
+with [`oha`](https://github.com/hatoo/oha):
+
+```bash
+rslpython benches/http/app.rspy
+# or, from benches/http:
+uvicorn app:app --port 8096 --workers 2 --log-level error --no-access-log
+
+oha --no-tui -n 100000 -c 32 http://127.0.0.1:8096/json
+```
+
+| server | requests per second, median of 3 | 99% within |
+| --- | ---: | ---: |
+| RslPython `web` | 45,458 | 2.2 ms |
+| FastAPI 0.168, uvicorn 0.54, uvloop | 14,036 | 6.3 ms |

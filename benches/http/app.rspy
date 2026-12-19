@@ -1,0 +1,9 @@
+import web
+
+app = web.App()
+
+@app.get("/json")
+async def read(req):
+    return {"id": 1, "name": "Ada"}
+
+app.run(8096, workers=2)
