@@ -59,7 +59,17 @@ It is **not** a fit yet when you need PyPI libraries (Django, NumPy, SQLAlchemy)
 
 ## Install
 
-### Script (macOS and Linux)
+### Windows
+
+Open PowerShell and run:
+
+```powershell
+irm https://raw.githubusercontent.com/Raasaal511/RslPython/main/scripts/install.ps1 | iex
+```
+
+The script downloads `rslpython.exe` to `%LOCALAPPDATA%\Programs\rslpython` and adds this folder to the `PATH` of your user. Administrator rights are not needed. Open a new terminal, and the `rslpython` command works.
+
+### macOS and Linux
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Raasaal511/RslPython/main/scripts/install.sh | bash
@@ -73,7 +83,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ### Executable
 
-Download it from [Releases](https://github.com/Raasaal511/RslPython/releases):
+You can also download the file by hand from [Releases](https://github.com/Raasaal511/RslPython/releases):
 
 | System | File |
 | --- | --- |
@@ -81,6 +91,9 @@ Download it from [Releases](https://github.com/Raasaal511/RslPython/releases):
 | macOS, Intel | `rslpython-x86_64-apple-darwin` |
 | Linux, x86-64 | `rslpython-x86_64-unknown-linux-gnu` |
 | Linux, ARM64 | `rslpython-aarch64-unknown-linux-gnu` |
+| Windows, x86-64 | `rslpython-x86_64-pc-windows-msvc.exe` |
+
+Checksums are next to them in `SHA256SUMS`. On Windows, rename the file to `rslpython.exe` and put it into a folder from `PATH`. On macOS and Linux:
 
 ```bash
 mkdir -p ~/.local/bin
@@ -88,11 +101,11 @@ chmod +x rslpython-*
 mv rslpython-* ~/.local/bin/rslpython
 ```
 
-The files are not signed. If macOS refuses to run one that a browser downloaded, use `xattr -d com.apple.quarantine ~/.local/bin/rslpython`.
+The files are not signed, so the system may warn about one that a browser downloaded. On macOS run `xattr -d com.apple.quarantine ~/.local/bin/rslpython`, on Windows run `Unblock-File rslpython.exe`.
 
 ### From source
 
-You need [Rust](https://rustup.rs) and a C compiler.
+You need [Rust](https://rustup.rs) and a C compiler (on Windows, Visual Studio Build Tools with the C++ component).
 
 ```bash
 git clone https://github.com/Raasaal511/RslPython.git
@@ -100,13 +113,17 @@ cd RslPython
 cargo install --path crates/rslpython --locked
 ```
 
-Windows has not been tested.
-
 ### Check and uninstall
 
 ```bash
 rslpython --version      # rslpython 0.2.0
-rm ~/.local/bin/rslpython
+rm ~/.local/bin/rslpython # uninstall on macOS and Linux
+```
+
+Uninstall on Windows:
+
+```powershell
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\rslpython"
 ```
 
 ## First steps

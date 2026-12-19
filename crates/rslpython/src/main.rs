@@ -1,6 +1,5 @@
 //! `RslPython` command-line interface.
 
-use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -9,7 +8,7 @@ use std::thread;
 use clap::Parser;
 use rsl_bytecode::disassemble;
 use rsl_compiler::compile_source;
-use rsl_diagnostics::{SourceFile, print_diagnostics};
+use rsl_diagnostics::{SourceFile, clean_source, print_diagnostics};
 use rsl_types::check_source;
 use rsl_vm::{STACK_SIZE, Session};
 
@@ -154,7 +153,12 @@ fn finish_disasm(file: &SourceFile, source: &str) -> ExitCode {
 
 fn repl() -> ExitCode {
     println!("RslPython {} (rslpython)", env!("CARGO_PKG_VERSION"));
-    println!("Type exit() or Ctrl-D to quit.");
+    let end_of_input = if cfg!(windows) {
+        "Ctrl-Z and Enter"
+    } else {
+        "Ctrl-D"
+    };
+    println!("Type exit() or {end_of_input} to quit.");
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut buffer = String::new();
@@ -182,7 +186,7 @@ fn repl() -> ExitCode {
         if buffer.is_empty() && (trimmed == "exit()" || trimmed == "quit()" || trimmed == ":quit") {
             break;
         }
-        buffer.push_str(&line);
+        buffer.push_str(&clean_source(&line));
         if needs_more(&buffer) {
             continue;
         }
@@ -213,11 +217,11 @@ fn needs_more(source: &str) -> bool {
 }
 
 fn read_source(path: &Path) -> Option<(SourceFile, String)> {
-    match fs::read_to_string(path) {
-        Ok(source) => Some((
-            SourceFile::new(path.display().to_string(), source.clone()),
-            source,
-        )),
+    match SourceFile::read(path) {
+        Ok(file) => {
+            let source = file.source.clone();
+            Some((file, source))
+        }
         Err(error) => {
             eprintln!("failed to read {}: {error}", path.display());
             Option::None

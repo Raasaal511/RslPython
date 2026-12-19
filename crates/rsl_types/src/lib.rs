@@ -1164,7 +1164,6 @@ impl Checker {
                 if self.lookup(name).is_none() {
                     return builtin_return(name);
                 }
-                Type::Any
             }
             ExprKind::Attr { target, name } => {
                 let target_type = self.infer(target);
@@ -1178,13 +1177,12 @@ impl Checker {
                         return sig.return_type;
                     }
                 }
-                Type::Any
             }
             _ => {
                 self.infer(callee);
-                Type::Any
             }
         }
+        Type::Any
     }
 
     fn check_args(&mut self, name: &str, args: &[Arg], sig: &FunctionSig, skip: usize) {

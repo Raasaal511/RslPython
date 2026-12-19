@@ -125,13 +125,12 @@ impl Vm {
             let path = self
                 .find_module(name)
                 .ok_or_else(|| raise("ImportError", format!("no module named `{name}`")))?;
-            let text = fs::read_to_string(&path).map_err(|error| {
+            SourceFile::read(&path).map_err(|error| {
                 raise(
                     "ImportError",
                     format!("cannot read module `{name}`: {error}"),
                 )
-            })?;
-            SourceFile::new(path.display().to_string(), text)
+            })?
         };
         let source = Arc::new(source);
         let compiled = compile_source_in(&source, &TypeEnv::default(), Mode::Script);

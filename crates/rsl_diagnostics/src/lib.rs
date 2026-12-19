@@ -1,8 +1,8 @@
 //! Spans, diagnostic codes, and pretty error rendering.
 
 use std::fmt::Write as _;
-use std::io::IsTerminal;
 use std::ops::Range;
+use std::path::Path;
 
 use ariadne::{Color, Config, IndexType, Label, Report, ReportKind, Source};
 
@@ -65,6 +65,27 @@ impl SourceFile {
             source: source.into(),
         }
     }
+
+    /// Reads a source file from disk, see [`clean_source`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file cannot be read or is not UTF-8.
+    pub fn read(path: &Path) -> std::io::Result<Self> {
+        let source = clean_source(&std::fs::read_to_string(path)?);
+        Ok(Self::new(path.display().to_string(), source))
+    }
+}
+
+/// Removes a byte order mark and turns every line ending into `\n`, as `CPython` does.
+///
+/// Windows editors write both, and neither may change what a program means.
+#[must_use]
+pub fn clean_source(text: &str) -> String {
+    text.strip_prefix('\u{feff}')
+        .unwrap_or(text)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
 }
 
 /// Diagnostic severity.
@@ -300,12 +321,8 @@ pub fn render_diagnostics_plain(file: &SourceFile, diagnostics: &[Diagnostic]) -
 
 /// Prints diagnostics to standard error, with colors only when a person is watching.
 pub fn print_diagnostics(file: &SourceFile, diagnostics: &[Diagnostic]) {
-    let rendered = if std::io::stderr().is_terminal() {
-        render_diagnostics(file, diagnostics)
-    } else {
-        render_diagnostics_plain(file, diagnostics)
-    };
-    eprint!("{rendered}");
+    // This stream removes colors outside a terminal and turns them on in an old Windows console.
+    anstream::eprint!("{}", render_diagnostics(file, diagnostics));
 }
 
 fn strip_ansi(input: &str) -> String {
@@ -350,6 +367,11 @@ mod tests {
         assert_eq!(ErrorCode::UnexpectedChar.as_str(), "E0001");
         assert_eq!(ErrorCode::ReturnMismatch.as_str(), "E0204");
         assert_eq!(ErrorCode::RuntimeAnnotMismatch.as_str(), "E0306");
+    }
+
+    #[test]
+    fn cleans_windows_files() {
+        assert_eq!(clean_source("\u{feff}a\r\nb\rc\n"), "a\nb\nc\n");
     }
 
     #[test]

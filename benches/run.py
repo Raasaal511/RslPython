@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import statistics
 import subprocess
 import sys
@@ -11,8 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BENCH = Path(__file__).resolve().parent
-RSL = ROOT / "target" / "release" / "rslpython"
+RSL = ROOT / "target" / "release" / ("rslpython.exe" if os.name == "nt" else "rslpython")
 RUNS = 7
+# Python on Windows would otherwise print in the encoding of the console.
+UTF8 = os.environ | {"PYTHONUTF8": "1"}
 
 
 def measure(command: list[str]) -> tuple[float, str]:
@@ -20,7 +23,9 @@ def measure(command: list[str]) -> tuple[float, str]:
     output = ""
     for _ in range(RUNS):
         start = time.perf_counter()
-        output = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+        output = subprocess.run(
+            command, check=True, capture_output=True, encoding="utf-8", env=UTF8
+        ).stdout
         samples.append((time.perf_counter() - start) * 1000)
     return statistics.median(samples), output
 

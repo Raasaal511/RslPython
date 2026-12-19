@@ -429,6 +429,22 @@ async def secret(req):
     }
 
     #[test]
+    fn several_workers_share_a_port() {
+        let port = start_server(|port| format!("{ROUTES}\napp.run({port}, workers=3)\n"));
+        let clients: Vec<_> = (0..8)
+            .map(|_| {
+                thread::spawn(move || {
+                    let request = "GET /users/5 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+                    (0..5).all(|_| exchange(port, &[request]).contains("\"id\":5"))
+                })
+            })
+            .collect();
+        for client in clients {
+            assert!(client.join().unwrap_or(false));
+        }
+    }
+
+    #[test]
     fn waiting_requests_do_not_block_others() {
         let port = start_server(|port| format!("{ROUTES}\napp.run({port}, workers=1)\n"));
         let silent: Vec<_> = (0..20)

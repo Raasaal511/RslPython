@@ -6,7 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -24,6 +24,16 @@ jobs:
             target: aarch64-apple-darwin
           - os: macos-15-intel
             target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            suffix: .exe
+    defaults:
+      run:
+        shell: bash
+    env:
+      FILE: rslpython-${{ matrix.target }}${{ matrix.suffix }}
+      # The executable then does not need the Visual C++ runtime to be installed.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -35,8 +45,60 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/rslpython" "dist/rslpython-${{ matrix.target }}"
-          "dist/rslpython-${{ matrix.target }}" --version
+          cp "target/${{ matrix.target }}/release/rslpython${{ matrix.suffix }}" "dist/$FILE"
+          test "$("dist/$FILE" --version | tr -d '\r')" = "rslpython ${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum rslpython-* > SHA256SUMS && cat SHA256SUMS
+      - name: Release notes
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '
+            /^## / { found = index($0, version) > 0; next }
+            found
+          ' CHANGELOG.md > notes.md
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/rslpython-${{ matrix.target }}
+          body_path: notes.md
+          files: dist/*
+
+  install:
+    name: install on ${{ matrix.os }}
+    needs: publish
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      RSLPYTHON_VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with the shell script
+        if: runner.os != 'Windows'
+        run: |
+          bash scripts/install.sh
+          "$HOME/.local/bin/rslpython" examples/hello.rspy
+      - name: Install with Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          ./scripts/install.ps1
+          rslpython examples/hello.rspy
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($userPath -notlike '*\Programs\rslpython*') { throw "not in PATH: $userPath" }

@@ -59,7 +59,17 @@ app.run(8080)
 
 ## Установка
 
-### Скрипт (macOS и Linux)
+### Windows
+
+Открой PowerShell и выполни:
+
+```powershell
+irm https://raw.githubusercontent.com/Raasaal511/RslPython/main/scripts/install.ps1 | iex
+```
+
+Скрипт скачивает `rslpython.exe` в `%LOCALAPPDATA%\Programs\rslpython` и добавляет эту папку в `PATH` твоего пользователя. Права администратора не нужны. Открой новый терминал, и команда `rslpython` заработает.
+
+### macOS и Linux
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Raasaal511/RslPython/main/scripts/install.sh | bash
@@ -73,7 +83,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ### Готовый файл
 
-Скачай его со страницы [Releases](https://github.com/Raasaal511/RslPython/releases):
+Файл можно скачать и вручную со страницы [Releases](https://github.com/Raasaal511/RslPython/releases):
 
 | Система | Файл |
 | --- | --- |
@@ -81,6 +91,9 @@ export PATH="$HOME/.local/bin:$PATH"
 | macOS, Intel | `rslpython-x86_64-apple-darwin` |
 | Linux, x86-64 | `rslpython-x86_64-unknown-linux-gnu` |
 | Linux, ARM64 | `rslpython-aarch64-unknown-linux-gnu` |
+| Windows, x86-64 | `rslpython-x86_64-pc-windows-msvc.exe` |
+
+Контрольные суммы лежат рядом в `SHA256SUMS`. В Windows переименуй файл в `rslpython.exe` и положи в папку из `PATH`. В macOS и Linux:
 
 ```bash
 mkdir -p ~/.local/bin
@@ -88,11 +101,11 @@ chmod +x rslpython-*
 mv rslpython-* ~/.local/bin/rslpython
 ```
 
-Файлы не подписаны. Если macOS не даёт запустить скачанный через браузер файл, выполни `xattr -d com.apple.quarantine ~/.local/bin/rslpython`.
+Файлы не подписаны, поэтому система может предупредить о файле, скачанном через браузер. В macOS выполни `xattr -d com.apple.quarantine ~/.local/bin/rslpython`, в Windows — `Unblock-File rslpython.exe`.
 
 ### Из исходников
 
-Нужны [Rust](https://rustup.rs) и компилятор C.
+Нужны [Rust](https://rustup.rs) и компилятор C (в Windows это Visual Studio Build Tools с компонентом C++).
 
 ```bash
 git clone https://github.com/Raasaal511/RslPython.git
@@ -100,13 +113,17 @@ cd RslPython
 cargo install --path crates/rslpython --locked
 ```
 
-Windows пока не проверялась.
-
 ### Проверка и удаление
 
 ```bash
 rslpython --version      # rslpython 0.2.0
-rm ~/.local/bin/rslpython
+rm ~/.local/bin/rslpython # удалить в macOS и Linux
+```
+
+Удалить в Windows:
+
+```powershell
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\rslpython"
 ```
 
 ## Первые шаги

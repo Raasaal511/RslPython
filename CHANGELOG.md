@@ -21,6 +21,8 @@ Breaking changes are marked with **!**.
 - Workers and handlers can use classes, closures, and global objects.
 - Type checker: subclasses fit their base, missing `return` is checked, default values are checked.
 - Error positions are right in files with non-ASCII text, and uncaught errors list the calls that led to them.
+- Windows is supported: releases contain an `.exe`, `scripts/install.ps1` installs it, and tests run on Windows, macOS, and Linux.
+- Files with a byte order mark run, and `\r\n` line endings inside multi-line strings become `\n`.
 - `print` writes immediately in a terminal and inside a server.
 - **!** Text of values matches Python: `1.0`, `['a']`, and exceptions print only their message.
 - **!** `type(x)` returns the type itself. Use `type(x).__name__` for the name.

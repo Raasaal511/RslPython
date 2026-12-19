@@ -3,17 +3,22 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "tests" / "compat"
-RSL = ROOT / "target" / "release" / "rslpython"
+RSL = ROOT / "target" / "release" / ("rslpython.exe" if os.name == "nt" else "rslpython")
+# Python on Windows would otherwise print in the encoding of the console.
+UTF8 = os.environ | {"PYTHONUTF8": "1"}
 
 
 def run(program: str, path: Path) -> str:
-    done = subprocess.run([program, str(path)], capture_output=True, text=True, timeout=60)
+    done = subprocess.run(
+        [program, str(path)], capture_output=True, encoding="utf-8", env=UTF8, timeout=60
+    )
     if done.returncode != 0:
         return f"{done.stdout}\nexit code {done.returncode}\n{done.stderr}"
     return done.stdout
@@ -28,7 +33,7 @@ def main() -> int:
     for path in sorted(CASES.glob("*.rspy")):
         expected = run(sys.executable, path)
         if update:
-            path.with_suffix(".stdout").write_text(expected, encoding="utf-8")
+            path.with_suffix(".stdout").write_text(expected, encoding="utf-8", newline="\n")
             continue
         actual = run(str(RSL), path)
         print("ok  " if actual == expected else "FAIL", path.name)

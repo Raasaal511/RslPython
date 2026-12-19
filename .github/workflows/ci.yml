@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -52,6 +52,6 @@ jobs:
       - name: Build
         run: cargo build --release --locked -p rslpython
       - name: Compare with CPython
-        run: python3 scripts/compat.py
+        run: python scripts/compat.py
       - name: Benchmarks print correct results
-        run: python3 benches/run.py
+        run: python benches/run.py

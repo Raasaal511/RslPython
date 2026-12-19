@@ -1,0 +1,2 @@
+# Tests compare exact text, so files are the same on every system.
+* text=auto eol=lf
