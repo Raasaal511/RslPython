@@ -191,9 +191,28 @@ mod tests {
         assert!(second.diagnostics.has_errors());
     }
 
+    /// Reads a whole request. Windows resets a connection that closes with unread data.
+    fn read_request(stream: &mut std::net::TcpStream) -> String {
+        use std::io::{BufRead, BufReader, Read};
+        let mut reader = BufReader::new(stream);
+        let mut head = String::new();
+        while !head.ends_with("\r\n\r\n") && reader.read_line(&mut head).is_ok_and(|read| read > 0)
+        {
+        }
+        let length = head
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, value)| value.trim().parse().ok())
+            .unwrap_or(0);
+        let mut body = vec![0; length];
+        let _ = reader.read_exact(&mut body);
+        head
+    }
+
     #[test]
     fn http_client_talks_to_local_api() {
-        use std::io::{Read, Write};
+        use std::io::Write;
         use std::net::TcpListener;
         use std::thread;
 
@@ -208,8 +227,7 @@ mod tests {
                 let Ok((mut stream, _)) = listener.accept() else {
                     return;
                 };
-                let mut buf = [0_u8; 2048];
-                let _ = stream.read(&mut buf);
+                read_request(&mut stream);
                 let body = "{\"name\":\"Ada\",\"ok\":true}";
                 let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -279,7 +297,7 @@ mod tests {
 
     #[test]
     fn client_all_keeps_order() {
-        use std::io::{Read, Write};
+        use std::io::Write;
         use std::net::TcpListener;
         use std::thread;
 
@@ -294,9 +312,7 @@ mod tests {
                 let Ok((mut stream, _)) = listener.accept() else {
                     return;
                 };
-                let mut buf = [0_u8; 2048];
-                let read = stream.read(&mut buf).unwrap_or(0);
-                let request = String::from_utf8_lossy(&buf[..read]);
+                let request = read_request(&mut stream);
                 let body = if request.contains("/a") {
                     "A"
                 } else if request.contains("/b") {
