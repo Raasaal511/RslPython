@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0204] Error: expected return type `int`, found `str`
+   ╭─[ return_mismatch.rspy:2:12 ]
+   │
+ 2 │     return "hi"
+   │            ──┬─  
+   │              ╰─── expected return type `int`, found `str`
+───╯

@@ -1,0 +1,10 @@
+import http
+
+client = http.Client("https://httpbin.org")
+client.header("Accept", "application/json")
+client.timeout(15)
+
+res = client.get("/get", {"q": "rsl"})
+res.raise_for_status()
+print(res.status)
+print(res.json()["args"]["q"])

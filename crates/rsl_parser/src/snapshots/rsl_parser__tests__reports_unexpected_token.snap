@@ -1,0 +1,25 @@
+---
+source: crates/rsl_parser/src/lib.rs
+expression: "render_diagnostics_plain(&file, output.diagnostics.diagnostics())"
+---
+[E0102] Error: expected function name, found `:`
+   ╭─[ bad.rspy:1:5 ]
+   │
+ 1 │ def :
+   │     ┬  
+   │     ╰── expected function name, found `:`
+───╯
+[E0101] Error: unexpected indent
+   ╭─[ bad.rspy:2:1 ]
+   │
+ 2 │     pass
+   │ ──┬─  
+   │   ╰─── unexpected indent
+───╯
+[E0101] Error: unexpected dedent
+   ╭─[ bad.rspy:2:10 ]
+   │
+ 2 │     pass
+   │          │ 
+   │          ╰─ unexpected dedent
+───╯

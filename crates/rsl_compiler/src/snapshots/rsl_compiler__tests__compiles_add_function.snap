@@ -1,0 +1,24 @@
+---
+source: crates/rsl_compiler/src/lib.rs
+expression: disassemble_module(&module)
+---
+== <module> ==
+0000 CONSTANT 0 (<fn 0>)
+0001 STORE_GLOBAL 0 (add)
+0002 LOAD_GLOBAL 1 (print)
+0003 CONSTANT 0 (<fn 0>)
+0004 CONSTANT 1 (1)
+0005 CONSTANT 2 (2)
+0006 CALL 2
+0007 CALL 1
+0008 POP
+0009 CONSTANT 3 (None)
+0010 RETURN
+
+== add ==
+0000 LOAD_LOCAL 0 (a)
+0001 LOAD_LOCAL 1 (b)
+0002 ADD
+0003 RETURN
+0004 CONSTANT 0 (None)
+0005 RETURN

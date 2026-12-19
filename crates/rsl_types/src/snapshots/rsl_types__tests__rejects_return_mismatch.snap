@@ -1,0 +1,11 @@
+---
+source: crates/rsl_types/src/lib.rs
+expression: "render_diagnostics_plain(&file, output.diagnostics.diagnostics())"
+---
+[E0204] Error: expected return type `int`, found `str`
+   ╭─[ bad.rspy:2:12 ]
+   │
+ 2 │     return "hi"
+   │            ──┬─  
+   │              ╰─── expected return type `int`, found `str`
+───╯

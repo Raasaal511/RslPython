@@ -1,0 +1,20 @@
+class Point:
+    def __init__(self, x: int, y: int):
+        self.x = x
+        self.y = y
+
+    def sum(self) -> int:
+        return self.x + self.y
+
+class NamedPoint(Point):
+    def __init__(self, x: int, y: int, name: str):
+        super().__init__(x, y)
+        self.name = name
+
+    def label(self) -> str:
+        return self.name
+
+p = NamedPoint(2, 3, "A")
+print(p.sum())
+print(p.label())
+print(isinstance(p, Point))

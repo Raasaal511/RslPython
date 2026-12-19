@@ -1,0 +1,6 @@
+user = {"name": "Ada", "ok": True}
+print(user.get("name"))
+print(user.keys())
+user.update({"lang": "RslPython"})
+print(user.get("lang"))
+print(user.pop("ok"))

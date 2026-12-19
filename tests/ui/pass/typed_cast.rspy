@@ -1,0 +1,3 @@
+x = 2
+n: int = x
+print(n + 1)

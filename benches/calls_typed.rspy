@@ -1,0 +1,9 @@
+def add(a: int, b: int) -> int:
+    return a + b
+
+s: int = 0
+i: int = 0
+while i < 400000:
+    s = add(s, i)
+    i = i + 1
+print(s)

@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0202] Error: cannot assign `str` to annotated name `n: int`
+   ╭─[ assign_mismatch.rspy:1:10 ]
+   │
+ 1 │ n: int = "hi"
+   │          ──┬─  
+   │            ╰─── cannot assign `str` to annotated name `n: int`
+───╯

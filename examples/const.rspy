@@ -1,0 +1,4 @@
+const PI = 3
+const NAME: str = "RslPython"
+print(PI)
+print(NAME)

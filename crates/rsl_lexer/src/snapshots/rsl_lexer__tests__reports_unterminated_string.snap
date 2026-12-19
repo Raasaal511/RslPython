@@ -1,0 +1,11 @@
+---
+source: crates/rsl_lexer/src/lib.rs
+expression: "render_diagnostics_plain(&file, output.diagnostics.diagnostics())"
+---
+[E0002] Error: unterminated string literal
+   ╭─[ bad.rspy:1:5 ]
+   │
+ 1 │ x = "hello
+   │     ───┬───  
+   │        ╰───── unterminated string literal
+───╯

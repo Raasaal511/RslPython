@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0201] Error: unknown type `integer`
+   ╭─[ unknown_type.rspy:1:4 ]
+   │
+ 1 │ n: integer = 1
+   │    ───┬───  
+   │       ╰───── unknown type `integer`
+───╯

@@ -1,0 +1,28 @@
+[package]
+name = "rslpython"
+description = "RslPython command-line interpreter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "rslpython"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+rsl_bytecode.workspace = true
+rsl_compiler.workspace = true
+rsl_diagnostics.workspace = true
+rsl_lexer.workspace = true
+rsl_parser.workspace = true
+rsl_types.workspace = true
+rsl_vm.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+
+[lints]
+workspace = true

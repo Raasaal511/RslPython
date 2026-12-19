@@ -1,0 +1,17 @@
+[package]
+name = "rsl_lexer"
+description = "Indentation-aware lexer for RslPython"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rsl_diagnostics.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+
+[lints]
+workspace = true

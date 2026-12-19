@@ -1,0 +1,6 @@
+n: int = 0
+i: int = 0
+while i < 2000000:
+    n = n + i
+    i = i + 1
+print(n)

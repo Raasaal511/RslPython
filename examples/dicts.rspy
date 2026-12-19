@@ -1,0 +1,5 @@
+user = {"name": "Ada", "lang": "RslPython"}
+print(user["name"])
+user["ok"] = True
+print(user["ok"])
+print("lang" in user)

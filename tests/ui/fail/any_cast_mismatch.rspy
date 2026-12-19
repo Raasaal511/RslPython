@@ -1,0 +1,4 @@
+x = "hi"
+n: int = 1
+n = x
+print(n)

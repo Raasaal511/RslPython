@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0206] Error: cannot reassign constant `N`
+   ╭─[ const_reassign.rspy:2:5 ]
+   │
+ 2 │ N = 2
+   │     ┬  
+   │     ╰── cannot reassign constant `N`
+───╯

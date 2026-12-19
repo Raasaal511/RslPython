@@ -1,0 +1,6 @@
+---
+source: crates/rsl_parser/src/lib.rs
+expression: output.module.dump()
+---
+Function add(a: int, b: int) -> int
+  Return (a + b)

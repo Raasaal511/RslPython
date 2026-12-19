@@ -1,0 +1,22 @@
+[package]
+name = "rsl_compiler"
+description = "AST to bytecode compiler for RslPython"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rsl_ast.workspace = true
+rsl_bytecode.workspace = true
+rsl_diagnostics.workspace = true
+rsl_lexer.workspace = true
+rsl_parser.workspace = true
+rsl_types.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+
+[lints]
+workspace = true

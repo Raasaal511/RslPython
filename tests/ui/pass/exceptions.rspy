@@ -1,0 +1,6 @@
+try:
+    raise ValueError("bad")
+except ValueError as err:
+    print(err)
+finally:
+    print("done")

@@ -1,0 +1,7 @@
+def f():
+    n: int = 1
+    x = "hi"
+    n = x
+    print(n)
+
+f()

@@ -1,0 +1,213 @@
+//! `RslPython` command-line interface.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::Parser;
+use rsl_bytecode::disassemble_module;
+use rsl_compiler::compile_source;
+use rsl_diagnostics::{SourceFile, render_diagnostics};
+use rsl_types::check_source;
+use rsl_vm::Session;
+
+#[derive(Parser)]
+#[command(
+    name = "rslpython",
+    version,
+    about = "RslPython interpreter",
+    args_conflicts_with_subcommands = true
+)]
+struct Cli {
+    /// Source file to execute.
+    file: Option<PathBuf>,
+    /// Execute a program passed as a string.
+    #[arg(short = 'c', long = "command")]
+    command_src: Option<String>,
+    /// Type-check a file without executing it.
+    #[arg(long)]
+    check: bool,
+    /// Print bytecode for a file or `-c` program.
+    #[arg(long)]
+    disasm: bool,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    if let Some(source) = cli.command_src {
+        return run_inline(&source, cli.check, cli.disasm);
+    }
+    if let Some(file) = cli.file {
+        if cli.check {
+            return check_file(&file);
+        }
+        if cli.disasm {
+            return disasm_file(&file);
+        }
+        return run_file(&file);
+    }
+    if cli.check || cli.disasm {
+        eprintln!("rslpython: --check and --disasm need a file or -c program");
+        return ExitCode::from(1);
+    }
+    repl()
+}
+
+fn run_inline(source: &str, check: bool, disasm: bool) -> ExitCode {
+    let file = SourceFile::new("<string>", source);
+    if check {
+        return finish_check(&file, source);
+    }
+    if disasm {
+        return finish_disasm(&file, source);
+    }
+    finish_run(&file, source)
+}
+
+fn run_file(path: &Path) -> ExitCode {
+    let Some((file, source)) = read_source(path) else {
+        return ExitCode::from(1);
+    };
+    let mut paths = Vec::new();
+    if let Some(parent) = path.parent() {
+        paths.push(parent.to_path_buf());
+    }
+    finish_run_with_paths(&file, &source, &paths)
+}
+
+fn check_file(path: &Path) -> ExitCode {
+    let Some((file, source)) = read_source(path) else {
+        return ExitCode::from(1);
+    };
+    finish_check(&file, &source)
+}
+
+fn disasm_file(path: &Path) -> ExitCode {
+    let Some((file, source)) = read_source(path) else {
+        return ExitCode::from(1);
+    };
+    finish_disasm(&file, &source)
+}
+
+fn finish_run(file: &SourceFile, source: &str) -> ExitCode {
+    finish_run_with_paths(file, source, &[])
+}
+
+fn finish_run_with_paths(file: &SourceFile, source: &str, paths: &[PathBuf]) -> ExitCode {
+    let mut session = Session::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        session.add_search_path(cwd);
+    }
+    for path in paths {
+        session.add_search_path(path);
+    }
+    let output = session.run(source);
+    print!("{}", output.stdout);
+    if output.diagnostics.has_errors() {
+        eprint!(
+            "{}",
+            render_diagnostics(file, output.diagnostics.diagnostics())
+        );
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn finish_check(file: &SourceFile, source: &str) -> ExitCode {
+    let output = check_source(source);
+    if output.diagnostics.has_errors() {
+        eprint!(
+            "{}",
+            render_diagnostics(file, output.diagnostics.diagnostics())
+        );
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn finish_disasm(file: &SourceFile, source: &str) -> ExitCode {
+    let output = compile_source(source);
+    if output.diagnostics.has_errors() {
+        eprint!(
+            "{}",
+            render_diagnostics(file, output.diagnostics.diagnostics())
+        );
+        return ExitCode::from(1);
+    }
+    output.module.map_or_else(
+        || ExitCode::from(1),
+        |module| {
+            print!("{}", disassemble_module(&module));
+            ExitCode::SUCCESS
+        },
+    )
+}
+
+fn repl() -> ExitCode {
+    println!("RslPython 0.1.0 (rslpython)");
+    println!("Type exit() or Ctrl-D to quit.");
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    let mut buffer = String::new();
+    let mut session = Session::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        session.add_search_path(cwd);
+    }
+    loop {
+        let prompt = if buffer.is_empty() { ">>> " } else { "... " };
+        print!("{prompt}");
+        let _ = stdout.flush();
+        let mut line = String::new();
+        match stdin.read_line(&mut line) {
+            Ok(0) => {
+                println!();
+                break;
+            }
+            Ok(_) => {}
+            Err(error) => {
+                eprintln!("failed to read input: {error}");
+                return ExitCode::from(1);
+            }
+        }
+        let trimmed = line.trim_end();
+        if buffer.is_empty() && (trimmed == "exit()" || trimmed == "quit()" || trimmed == ":quit") {
+            break;
+        }
+        buffer.push_str(&line);
+        if needs_more(&buffer) {
+            continue;
+        }
+        let source = std::mem::take(&mut buffer);
+        let output = session.run(&source);
+        print!("{}", output.stdout);
+        if output.diagnostics.has_errors() {
+            let file = SourceFile::new("<stdin>", source);
+            eprint!(
+                "{}",
+                render_diagnostics(&file, output.diagnostics.diagnostics())
+            );
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn needs_more(source: &str) -> bool {
+    let trimmed = source.trim_end();
+    trimmed.ends_with(':') || trimmed.ends_with('\\')
+}
+
+fn read_source(path: &Path) -> Option<(SourceFile, String)> {
+    match fs::read_to_string(path) {
+        Ok(source) => Some((
+            SourceFile::new(path.display().to_string(), source.clone()),
+            source,
+        )),
+        Err(error) => {
+            eprintln!("failed to read {}: {error}", path.display());
+            Option::None
+        }
+    }
+}

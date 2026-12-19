@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0306] Error: expected `int`, found `str`
+   ╭─[ local_typed_rebind.rspy:4:5 ]
+   │
+ 4 │     n = x
+   │     ──┬──  
+   │       ╰──── expected `int`, found `str`
+───╯
