@@ -71,12 +71,13 @@ pub fn serve(vm: &mut Vm, args: &[Value]) -> Result {
     let failed =
         |error: std::io::Error| http_error(format!("cannot listen on {host}:{port}: {error}"));
     let listener = TcpListener::bind((host.as_str(), port)).map_err(failed)?;
-    listener.set_nonblocking(true).map_err(failed)?;
     vm.output.flush();
     let cpu = Arc::new(Semaphore::new(worker_limit()));
     let mut handles = Vec::new();
     for _ in 0..workers {
         let listener = listener.try_clone().map_err(failed)?;
+        // On Windows a copy does not inherit this mode from the original.
+        listener.set_nonblocking(true).map_err(failed)?;
         let program = Arc::clone(&program);
         let cpu = Arc::clone(&cpu);
         let handle = thread::Builder::new()

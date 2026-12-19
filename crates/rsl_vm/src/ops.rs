@@ -400,8 +400,7 @@ impl Vm {
                 Ok(Value::str(
                     text.chars()
                         .nth(index)
-                        .map(String::from)
-                        .unwrap_or_default(),
+                        .map_or_else(String::new, String::from),
                 ))
             }
             Value::Range(range) => {

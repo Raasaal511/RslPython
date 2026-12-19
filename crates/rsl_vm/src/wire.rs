@@ -258,10 +258,9 @@ impl Packer<'_> {
                 let ModuleKind::User(namespace) = module.kind else {
                     return Ok(Node::NativeModule(module.name.clone()));
                 };
-                let slots: Vec<u32> = this
-                    .vm
-                    .map(|vm| vm.namespaces[namespace].slots.values().copied().collect())
-                    .unwrap_or_default();
+                let slots: Vec<u32> = this.vm.map_or_else(Vec::new, |vm| {
+                    vm.namespaces[namespace].slots.values().copied().collect()
+                });
                 for slot in slots {
                     this.global(slot)?;
                 }

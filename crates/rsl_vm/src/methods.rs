@@ -30,7 +30,7 @@ static STR: &[Native] = natives! {
     "capitalize"("self") 1 |_, args| {
         let text = this_str(args)?;
         let mut chars = text.chars();
-        let first = chars.next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
+        let first = chars.next().map_or_else(String::new, |ch| ch.to_uppercase().to_string());
         Ok(Value::str(first + &chars.as_str().to_lowercase()))
     };
     "center"("self", "width", "fill") 2 |_, args| pad(args, true, true);
