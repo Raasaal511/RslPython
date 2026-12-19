@@ -370,7 +370,9 @@ The same file runs in CPython 3.13 and in RslPython, and the results have to mat
 | class methods | 63.5 ms | 61.4 ms | 1.03× |
 | lists | 73.3 ms | 90.3 ms | 0.81× |
 
-In short: **integers are 2 to 4 times faster, other code is about as fast as in CPython**, and lists are still a little slower.
+In short: **integers are 2 to 4 times faster, other code is about as fast as in CPython**, and lists are still a little slower on this machine.
+
+The same tests on GitHub runners: integers are 2.4 to 5.4 times faster on Windows and 2.4 to 6.5 times faster on macOS (Apple Silicon). Other code is 1.1 to 2.1 times faster than CPython there, lists included.
 
 A small JSON response, 32 connections, 2 workers each:
 
