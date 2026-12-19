@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0102] Error: expected end of line, found integer `2`
+   ╭─[ not_a_statement_end.rspy:1:7 ]
+   │
+ 1 │ x = 1 2
+   │       ┬  
+   │       ╰── expected end of line, found integer `2`
+───╯

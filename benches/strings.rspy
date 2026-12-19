@@ -1,0 +1,5 @@
+parts = []
+for i in range(200000):
+    parts.append(f"{i}:{i % 7}")
+text = ",".join(parts)
+print(len(text), len(text.split(",")))

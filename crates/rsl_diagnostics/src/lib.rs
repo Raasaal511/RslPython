@@ -1,9 +1,10 @@
 //! Spans, diagnostic codes, and pretty error rendering.
 
 use std::fmt::Write as _;
+use std::io::IsTerminal;
 use std::ops::Range;
 
-use ariadne::{Color, Label, Report, ReportKind, Source};
+use ariadne::{Color, Config, IndexType, Label, Report, ReportKind, Source};
 
 /// Byte span in a source file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -262,6 +263,8 @@ pub fn render_diagnostics(file: &SourceFile, diagnostics: &[Diagnostic]) -> Stri
             Severity::Warning => ReportKind::Warning,
         };
         let mut builder = Report::build(kind, (file.name.as_str(), diagnostic.span.range()))
+            // Spans count bytes, which differ from characters in non-ASCII source.
+            .with_config(Config::default().with_index_type(IndexType::Byte))
             .with_code(diagnostic.code.as_str())
             .with_message(&diagnostic.message)
             .with_label(
@@ -293,6 +296,16 @@ pub fn render_diagnostics(file: &SourceFile, diagnostics: &[Diagnostic]) -> Stri
 pub fn render_diagnostics_plain(file: &SourceFile, diagnostics: &[Diagnostic]) -> String {
     let rendered = render_diagnostics(file, diagnostics);
     strip_ansi(&rendered)
+}
+
+/// Prints diagnostics to standard error, with colors only when a person is watching.
+pub fn print_diagnostics(file: &SourceFile, diagnostics: &[Diagnostic]) {
+    let rendered = if std::io::stderr().is_terminal() {
+        render_diagnostics(file, diagnostics)
+    } else {
+        render_diagnostics_plain(file, diagnostics)
+    };
+    eprint!("{rendered}");
 }
 
 fn strip_ansi(input: &str) -> String {
@@ -337,6 +350,20 @@ mod tests {
         assert_eq!(ErrorCode::UnexpectedChar.as_str(), "E0001");
         assert_eq!(ErrorCode::ReturnMismatch.as_str(), "E0204");
         assert_eq!(ErrorCode::RuntimeAnnotMismatch.as_str(), "E0306");
+    }
+
+    #[test]
+    fn spans_count_bytes() {
+        let source = "s = \"Привет\"\nbad\n";
+        let start = u32::try_from(source.find("bad").unwrap_or(0)).unwrap_or(0);
+        let diagnostic = Diagnostic::error(
+            ErrorCode::UndefinedName,
+            "here",
+            Span::new(start, start + 3),
+        );
+        let rendered =
+            render_diagnostics_plain(&SourceFile::new("demo.rspy", source), &[diagnostic]);
+        assert!(rendered.contains("demo.rspy:2:1"), "{rendered}");
     }
 
     #[test]

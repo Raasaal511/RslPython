@@ -1,0 +1,52 @@
+def is_prime(n):
+    if n < 2:
+        return False
+    i = 2
+    while i * i <= n:
+        if n % i == 0:
+            return False
+        i += 1
+    return True
+def gcd(a, b):
+    while b:
+        a, b = b, a % b
+    return a
+def collatz(n):
+    c = 0
+    while n != 1:
+        if n % 2 == 0:
+            n = n // 2
+        else:
+            n = 3 * n + 1
+        c += 1
+    return c
+def nothing(n):
+    if n > 5:
+        return
+    return n
+def up(n):
+    return n * n * n
+def deep(n):
+    return 0 if n == 0 else 1 + deep(n - 1)
+def noargs():
+    return 7
+print(sum(1 for i in range(60000) if is_prime(i)), gcd(1071, 462), max(collatz(i) for i in range(1, 20000)))
+print(is_prime(7), nothing(9), nothing(3), up(10**7), up(3), deep(900), noargs(), gcd(10**30, 10**20), is_prime(2.0))
+try:
+    gcd(5, 1) % gcd(0, 0)
+except ZeroDivisionError as e:
+    print("zero")
+def flip(a): return a < 3
+print(flip(1), [flip(i) for i in range(4)])
+def glob(n): return helper(n) + 1
+def helper(n): return n * 2
+print(glob(4))
+def helper(n): return str(n)
+try:
+    print(glob(4))
+except TypeError: print("te")
+def mixed(n):
+    x = None
+    if n: x = n
+    return x
+print(mixed(0), mixed(4))

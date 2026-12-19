@@ -1,0 +1,4 @@
+const LIMIT = 1
+def raise_limit():
+    global LIMIT
+    LIMIT = 2

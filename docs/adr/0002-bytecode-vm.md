@@ -1,6 +1,6 @@
 # ADR 0002: Execute bytecode on a stack VM
 
-**Status:** Accepted
+**Status:** Superseded by ADR 0007
 **Date:** 2026-12-18
 
 ## Context

@@ -1,0 +1,4 @@
+def add(a: int) -> int:
+    return a
+value = "hi"
+print(add(value))

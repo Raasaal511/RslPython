@@ -1,0 +1,5 @@
+counts = {}
+for i in range(300000):
+    key = i % 1000
+    counts[key] = counts.get(key, 0) + 1
+print(len(counts), counts[7])

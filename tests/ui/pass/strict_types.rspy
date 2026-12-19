@@ -1,0 +1,26 @@
+class Animal:
+    def legs(self) -> int:
+        return 4
+
+class Bird(Animal):
+    def legs(self) -> int:
+        return 2
+
+def count(a: Animal, times: int = 2, *, note: str = "legs") -> str:
+    return f"{a.legs() * times} {note}"
+
+def checked(value) -> int:
+    return value
+
+print(count(Animal()), count(Bird(), note="wings"))
+n: int = 10**30
+print(n)
+try:
+    checked("text")
+except TypeError as err:
+    print(err)
+data = {"age": "x"}
+try:
+    age: int = data["age"]
+except TypeError as err:
+    print(err)

@@ -17,14 +17,24 @@ fn read_case(path: &Path) -> String {
 
 #[test]
 fn ui_success_cases() {
-    let dir = ui_dir().join("pass");
-    let mut entries: Vec<_> = fs::read_dir(&dir)
+    check_outputs(&ui_dir().join("pass"));
+}
+
+/// The expected outputs were written by `CPython`, see `scripts/compat.py`.
+#[test]
+fn cpython_compatibility() {
+    check_outputs(&ui_dir().join("../compat"));
+}
+
+fn check_outputs(dir: &Path) {
+    let mut entries: Vec<_> = fs::read_dir(dir)
         .unwrap_or_else(|error| panic!("read {}: {error}", dir.display()))
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("rspy"))
         .collect();
     entries.sort();
+    assert!(!entries.is_empty(), "no cases in {}", dir.display());
     for path in entries {
         let source = read_case(&path);
         let output = run_source(&source);

@@ -11,8 +11,12 @@ pub enum TokenKind {
     Int(i64),
     /// Float literal.
     Float(f64),
+    /// Integer literal outside the 64-bit range, as decimal text.
+    BigInt(String),
     /// String literal.
     String(String),
+    /// f-string literal.
+    Format(Vec<FormatToken>),
     /// `class`
     Class,
     /// `def`
@@ -69,6 +73,22 @@ pub enum TokenKind {
     Async,
     /// `await`
     Await,
+    /// `with`
+    With,
+    /// `is`
+    Is,
+    /// `lambda`
+    Lambda,
+    /// `global`
+    Global,
+    /// `nonlocal`
+    Nonlocal,
+    /// `del`
+    Del,
+    /// `assert`
+    Assert,
+    /// `yield`, reserved for generators.
+    Yield,
     /// `+`
     Plus,
     /// `-`
@@ -115,6 +135,26 @@ pub enum TokenKind {
     Dot,
     /// `->`
     Arrow,
+    /// `**`
+    StarStar,
+    /// `&`
+    Amp,
+    /// `|`
+    Pipe,
+    /// `^`
+    Caret,
+    /// `~`
+    Tilde,
+    /// `<<`
+    LtLt,
+    /// `>>`
+    GtGt,
+    /// `@`
+    At,
+    /// Augmented assignment such as `+=`, holding the operator text.
+    OpEq(&'static str),
+    /// `;`
+    Semicolon,
     /// End of a logical line.
     Newline,
     /// Increased indentation.
@@ -125,6 +165,24 @@ pub enum TokenKind {
     Eof,
 }
 
+/// Piece of an f-string literal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormatToken {
+    /// Literal text.
+    Text(String),
+    /// Interpolated expression.
+    Value {
+        /// Expression source.
+        source: String,
+        /// Byte offset of the expression in the file.
+        offset: u32,
+        /// `!r` was used.
+        repr: bool,
+        /// Text after `:`.
+        spec: String,
+    },
+}
+
 impl TokenKind {
     /// Human-readable token name.
     #[must_use]
@@ -133,7 +191,26 @@ impl TokenKind {
             Self::Ident(name) => format!("identifier `{name}`"),
             Self::Int(value) => format!("integer `{value}`"),
             Self::Float(value) => format!("float `{value}`"),
+            Self::BigInt(value) => format!("integer `{value}`"),
             Self::String(_) => "string".to_string(),
+            Self::Format(_) => "f-string".to_string(),
+            Self::With => "`with`".to_string(),
+            Self::Is => "`is`".to_string(),
+            Self::Lambda => "`lambda`".to_string(),
+            Self::Global => "`global`".to_string(),
+            Self::Nonlocal => "`nonlocal`".to_string(),
+            Self::Del => "`del`".to_string(),
+            Self::Assert => "`assert`".to_string(),
+            Self::Yield => "`yield`".to_string(),
+            Self::StarStar => "`**`".to_string(),
+            Self::Amp => "`&`".to_string(),
+            Self::Pipe => "`|`".to_string(),
+            Self::Caret => "`^`".to_string(),
+            Self::Tilde => "`~`".to_string(),
+            Self::LtLt => "`<<`".to_string(),
+            Self::GtGt => "`>>`".to_string(),
+            Self::At => "`@`".to_string(),
+            Self::OpEq(op) => format!("`{op}=`"),
             Self::Class => "`class`".to_string(),
             Self::Def => "`def`".to_string(),
             Self::Return => "`return`".to_string(),
@@ -185,6 +262,7 @@ impl TokenKind {
             Self::Colon => "`:`".to_string(),
             Self::Dot => "`.`".to_string(),
             Self::Arrow => "`->`".to_string(),
+            Self::Semicolon => "`;`".to_string(),
             Self::Newline => "newline".to_string(),
             Self::Indent => "indent".to_string(),
             Self::Dedent => "dedent".to_string(),
@@ -211,10 +289,39 @@ pub struct LexOutput {
     pub diagnostics: DiagnosticBag,
 }
 
+/// Lexes an expression embedded at `offset` in a larger file.
+#[must_use]
+pub fn lex_expression(source: &str, offset: u32) -> LexOutput {
+    let mut lexer = Lexer::new(source);
+    lexer.at_line_start = false;
+    lexer.paren_depth = 1;
+    let mut output = lexer.lex();
+    for token in &mut output.tokens {
+        token.span = shift(token.span, offset);
+    }
+    let mut diagnostics = DiagnosticBag::new();
+    for mut diagnostic in output.diagnostics.into_diagnostics() {
+        diagnostic.span = shift(diagnostic.span, offset);
+        diagnostics.push(diagnostic);
+    }
+    output.diagnostics = diagnostics;
+    output
+}
+
+const fn shift(span: Span, offset: u32) -> Span {
+    Span::new(span.start + offset, span.end + offset)
+}
+
 /// Lexes a source string.
 #[must_use]
 pub fn lex(source: &str) -> LexOutput {
     Lexer::new(source).lex()
+}
+
+#[derive(Clone, Copy, Default)]
+struct StringPrefix {
+    raw: bool,
+    format: bool,
 }
 
 struct Lexer<'a> {
@@ -264,6 +371,14 @@ impl<'a> Lexer<'a> {
                 self.skip_comment();
                 continue;
             }
+            if ch == '\\' && matches!(self.peek_next(), '\n' | '\r') {
+                self.bump();
+                while matches!(self.peek_char(), '\r') {
+                    self.bump();
+                }
+                self.bump();
+                continue;
+            }
             self.lex_token();
         }
         self.finish_file();
@@ -288,6 +403,9 @@ impl<'a> Lexer<'a> {
                 '\t' => {
                     saw_tab = true;
                     indent = (indent / 4 + 1) * 4;
+                    self.bump();
+                }
+                '\r' => {
                     self.bump();
                 }
                 '\n' => {
@@ -389,6 +507,7 @@ impl<'a> Lexer<'a> {
                 self.push(TokenKind::RBrace, start, self.offset());
             }
             ',' => self.push(TokenKind::Comma, start, self.offset()),
+            ';' => self.push(TokenKind::Semicolon, start, self.offset()),
             ':' => self.push(TokenKind::Colon, start, self.offset()),
             '.' => {
                 if self.peek_char().is_ascii_digit() {
@@ -397,15 +516,25 @@ impl<'a> Lexer<'a> {
                     self.push(TokenKind::Dot, start, self.offset());
                 }
             }
-            '+' => self.push(TokenKind::Plus, start, self.offset()),
-            '*' => self.push(TokenKind::Star, start, self.offset()),
-            '%' => self.push(TokenKind::Percent, start, self.offset()),
-            '/' => {
-                if self.peek_char() == '/' {
-                    self.bump();
-                    self.push(TokenKind::SlashSlash, start, self.offset());
+            '+' => self.lex_operator(start, TokenKind::Plus, "+"),
+            '%' => self.lex_operator(start, TokenKind::Percent, "%"),
+            '&' => self.lex_operator(start, TokenKind::Amp, "&"),
+            '|' => self.lex_operator(start, TokenKind::Pipe, "|"),
+            '^' => self.lex_operator(start, TokenKind::Caret, "^"),
+            '~' => self.push(TokenKind::Tilde, start, self.offset()),
+            '@' => self.push(TokenKind::At, start, self.offset()),
+            '*' => {
+                if self.eat('*') {
+                    self.lex_operator(start, TokenKind::StarStar, "**");
                 } else {
-                    self.push(TokenKind::Slash, start, self.offset());
+                    self.lex_operator(start, TokenKind::Star, "*");
+                }
+            }
+            '/' => {
+                if self.eat('/') {
+                    self.lex_operator(start, TokenKind::SlashSlash, "//");
+                } else {
+                    self.lex_operator(start, TokenKind::Slash, "/");
                 }
             }
             '=' => {
@@ -428,6 +557,8 @@ impl<'a> Lexer<'a> {
                 if self.peek_char() == '=' {
                     self.bump();
                     self.push(TokenKind::LtEq, start, self.offset());
+                } else if self.eat('<') {
+                    self.lex_operator(start, TokenKind::LtLt, "<<");
                 } else {
                     self.push(TokenKind::Lt, start, self.offset());
                 }
@@ -436,6 +567,8 @@ impl<'a> Lexer<'a> {
                 if self.peek_char() == '=' {
                     self.bump();
                     self.push(TokenKind::GtEq, start, self.offset());
+                } else if self.eat('>') {
+                    self.lex_operator(start, TokenKind::GtGt, ">>");
                 } else {
                     self.push(TokenKind::Gt, start, self.offset());
                 }
@@ -445,14 +578,50 @@ impl<'a> Lexer<'a> {
                     self.bump();
                     self.push(TokenKind::Arrow, start, self.offset());
                 } else {
-                    self.push(TokenKind::Minus, start, self.offset());
+                    self.lex_operator(start, TokenKind::Minus, "-");
                 }
             }
-            '"' | '\'' => self.lex_string(start, ch),
+            '"' | '\'' => self.lex_string(start, ch, StringPrefix::default()),
+            'r' | 'R' | 'f' | 'F' if self.string_prefix(ch).is_some() => {
+                let prefix = self.string_prefix(ch).unwrap_or_default();
+                if prefix.raw && prefix.format {
+                    self.bump();
+                }
+                let quote = self.bump();
+                self.lex_string(start, quote, prefix);
+            }
             ch if ch.is_ascii_digit() => self.lex_number(start),
             ch if is_ident_start(ch) => self.lex_ident(start),
             _ => self.error_char(start, ch),
         }
+    }
+
+    fn eat(&mut self, expected: char) -> bool {
+        if self.peek_char() == expected {
+            self.bump();
+            return true;
+        }
+        false
+    }
+
+    /// Pushes an operator, or its augmented form when `=` follows.
+    fn lex_operator(&mut self, start: usize, kind: TokenKind, text: &'static str) {
+        if self.eat('=') {
+            self.push(TokenKind::OpEq(text), start, self.offset());
+        } else {
+            self.push(kind, start, self.offset());
+        }
+    }
+
+    fn string_prefix(&self, first: char) -> Option<StringPrefix> {
+        let first = first.to_ascii_lowercase();
+        let next = self.peek_char().to_ascii_lowercase();
+        let both = matches!((first, next), ('r', 'f') | ('f', 'r'));
+        let quote = if both { self.peek_next() } else { next };
+        matches!(quote, '"' | '\'').then_some(StringPrefix {
+            raw: both || first == 'r',
+            format: both || first == 'f',
+        })
     }
 
     fn lex_ident(&mut self, start: usize) {
@@ -489,80 +658,150 @@ impl<'a> Lexer<'a> {
             "as" => TokenKind::As,
             "async" => TokenKind::Async,
             "await" => TokenKind::Await,
+            "with" => TokenKind::With,
+            "is" => TokenKind::Is,
+            "lambda" => TokenKind::Lambda,
+            "global" => TokenKind::Global,
+            "nonlocal" => TokenKind::Nonlocal,
+            "del" => TokenKind::Del,
+            "assert" => TokenKind::Assert,
+            "yield" => TokenKind::Yield,
             _ => TokenKind::Ident(text.to_string()),
         };
         self.push(kind, start, self.offset());
     }
 
     fn lex_number(&mut self, start: usize) {
-        while self.peek_char().is_ascii_digit() {
-            self.bump();
-        }
-        if self.peek_char() == '.' && self.peek_next().is_ascii_digit() {
-            self.bump();
-            while self.peek_char().is_ascii_digit() {
+        if self.source[start..].starts_with('0')
+            && matches!(self.peek_char(), 'x' | 'X' | 'o' | 'O' | 'b' | 'B')
+        {
+            let radix = match self.bump() {
+                'x' | 'X' => 16,
+                'o' | 'O' => 8,
+                _ => 2,
+            };
+            let digits = self.offset();
+            while self.peek_char().is_ascii_alphanumeric() || self.peek_char() == '_' {
                 self.bump();
             }
-            self.push_float(start);
-        } else {
-            let text = &self.source[start..self.offset()];
-            match text.parse::<i64>() {
+            let text = self.source[digits..self.offset()].replace('_', "");
+            match i64::from_str_radix(&text, radix) {
                 Ok(value) => self.push(TokenKind::Int(value), start, self.offset()),
-                Err(_) => self.diagnostics.push(Diagnostic::error(
-                    ErrorCode::UnexpectedChar,
-                    "integer literal is out of range",
-                    Span::new(start as u32, self.offset() as u32),
-                )),
+                Err(_) => self.number_error(start, "invalid integer literal"),
             }
+            return;
+        }
+        self.skip_digits();
+        let mut float = false;
+        if self.peek_char() == '.' && !is_ident_start(self.peek_next()) && self.peek_next() != '.' {
+            float = true;
+            self.bump();
+            self.skip_digits();
+        }
+        if self.skip_exponent() || float {
+            self.push_float(start);
+            return;
+        }
+        let text = self.source[start..self.offset()].replace('_', "");
+        let kind = text
+            .parse::<i64>()
+            .map_or_else(|_| TokenKind::BigInt(text), TokenKind::Int);
+        self.push(kind, start, self.offset());
+    }
+
+    fn skip_digits(&mut self) {
+        while self.peek_char().is_ascii_digit() || self.peek_char() == '_' {
+            self.bump();
         }
     }
 
-    fn lex_float_from_dot(&mut self, start: usize) {
-        while self.peek_char().is_ascii_digit() {
-            self.bump();
+    fn skip_exponent(&mut self) -> bool {
+        if !matches!(self.peek_char(), 'e' | 'E') {
+            return false;
         }
+        let sign = matches!(self.peek_next(), '+' | '-');
+        let digit = self
+            .chars
+            .get(self.index + 1 + usize::from(sign))
+            .is_some_and(|(_, ch)| ch.is_ascii_digit());
+        if digit {
+            self.bump();
+            if sign {
+                self.bump();
+            }
+            self.skip_digits();
+        }
+        digit
+    }
+
+    fn number_error(&mut self, start: usize, message: &str) {
+        self.diagnostics.push(Diagnostic::error(
+            ErrorCode::UnexpectedChar,
+            message,
+            Span::new(start as u32, self.offset() as u32),
+        ));
+    }
+
+    fn lex_float_from_dot(&mut self, start: usize) {
+        self.skip_digits();
+        self.skip_exponent();
         self.push_float(start);
     }
 
     fn push_float(&mut self, start: usize) {
-        let text = &self.source[start..self.offset()];
+        let text = self.source[start..self.offset()].replace('_', "");
         match text.parse::<f64>() {
             Ok(value) => self.push(TokenKind::Float(value), start, self.offset()),
-            Err(_) => self.diagnostics.push(Diagnostic::error(
-                ErrorCode::UnexpectedChar,
-                "invalid float literal",
-                Span::new(start as u32, self.offset() as u32),
-            )),
+            Err(_) => self.number_error(start, "invalid float literal"),
         }
     }
 
-    fn lex_string(&mut self, start: usize, quote: char) {
+    fn lex_string(&mut self, start: usize, quote: char, prefix: StringPrefix) {
+        let triple = self.peek_char() == quote && self.peek_next() == quote;
+        if triple {
+            self.bump();
+            self.bump();
+        }
+        let mut parts = Vec::new();
         let mut value = String::new();
         while !self.is_eof() {
             let ch = self.bump();
-            if ch == quote {
-                self.push(TokenKind::String(value), start, self.offset());
-                return;
+            if ch == quote && !triple {
+                return self.push_string(start, value, parts, prefix);
             }
-            if ch == '\n' {
-                break;
+            if ch == quote && self.peek_char() == quote && self.peek_next() == quote {
+                self.bump();
+                self.bump();
+                return self.push_string(start, value, parts, prefix);
             }
-            if ch == '\\' {
-                if self.is_eof() {
-                    break;
+            match ch {
+                '\n' if !triple => break,
+                '\\' if prefix.raw => {
+                    value.push(ch);
+                    if !self.is_eof() && (triple || self.peek_char() != '\n') {
+                        value.push(self.bump());
+                    }
                 }
-                let escaped = self.bump();
-                value.push(match escaped {
-                    'n' => '\n',
-                    't' => '\t',
-                    'r' => '\r',
-                    '\\' => '\\',
-                    '\'' => '\'',
-                    '"' => '"',
-                    other => other,
-                });
-            } else {
-                value.push(ch);
+                '\\' => self.lex_escape(&mut value),
+                '{' if prefix.format && !self.eat('{') => {
+                    if !value.is_empty() {
+                        parts.push(FormatToken::Text(std::mem::take(&mut value)));
+                    }
+                    let Some(part) = self.lex_format_value(quote, triple) else {
+                        self.diagnostics.push(Diagnostic::error(
+                            ErrorCode::UnterminatedString,
+                            "invalid expression in f-string",
+                            Span::new(start as u32, self.offset() as u32),
+                        ));
+                        return self.push_string(start, value, parts, prefix);
+                    };
+                    parts.push(part);
+                }
+                '}' if prefix.format => {
+                    self.eat('}');
+                    value.push('}');
+                }
+                _ => value.push(ch),
             }
         }
         self.diagnostics.push(Diagnostic::error(
@@ -570,6 +809,118 @@ impl<'a> Lexer<'a> {
             "unterminated string literal",
             Span::new(start as u32, self.offset() as u32),
         ));
+    }
+
+    fn push_string(
+        &mut self,
+        start: usize,
+        value: String,
+        mut parts: Vec<FormatToken>,
+        prefix: StringPrefix,
+    ) {
+        let kind = if prefix.format {
+            if !value.is_empty() {
+                parts.push(FormatToken::Text(value));
+            }
+            TokenKind::Format(parts)
+        } else {
+            TokenKind::String(value)
+        };
+        self.push(kind, start, self.offset());
+    }
+
+    fn lex_escape(&mut self, value: &mut String) {
+        if self.is_eof() {
+            return;
+        }
+        let start = self.offset();
+        let escaped = self.bump();
+        let digits = match escaped {
+            'n' => return value.push('\n'),
+            't' => return value.push('\t'),
+            'r' => return value.push('\r'),
+            '0' => return value.push('\0'),
+            '\n' => return,
+            '\\' | '\'' | '"' => return value.push(escaped),
+            'x' => 2,
+            'u' => 4,
+            'U' => 8,
+            other => {
+                value.push('\\');
+                return value.push(other);
+            }
+        };
+        let mut code = 0_u32;
+        for _ in 0..digits {
+            let Some(digit) = self.peek_char().to_digit(16) else {
+                return self.number_error(start, "invalid escape sequence");
+            };
+            self.bump();
+            code = code.wrapping_mul(16).wrapping_add(digit);
+        }
+        match char::from_u32(code) {
+            Some(ch) => value.push(ch),
+            None => self.number_error(start, "invalid escape sequence"),
+        }
+    }
+
+    /// Reads `expr`, `!r`, and `:spec` up to the closing brace.
+    fn lex_format_value(&mut self, quote: char, triple: bool) -> Option<FormatToken> {
+        let start = self.offset();
+        let mut depth = 0_usize;
+        let mut inner: Option<char> = None;
+        loop {
+            if self.is_eof() || (self.peek_char() == '\n' && !triple) {
+                return None;
+            }
+            let ch = self.peek_char();
+            if let Some(open) = inner {
+                if ch == open {
+                    inner = None;
+                }
+                self.bump();
+                continue;
+            }
+            match ch {
+                _ if ch == quote && !triple => return None,
+                '"' | '\'' => inner = Some(ch),
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' => depth = depth.saturating_sub(1),
+                '}' | ':' if depth == 0 => break,
+                '!' if depth == 0 && self.peek_next() != '=' => break,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
+        let source = self.source[start..self.offset()].to_string();
+        let mut repr = false;
+        if self.eat('!') {
+            match self.bump() {
+                'r' => repr = true,
+                's' => {}
+                _ => return None,
+            }
+        }
+        let mut spec = String::new();
+        if self.eat(':') {
+            while !self.is_eof() && self.peek_char() != '}' {
+                let ch = self.bump();
+                if ch == '{' || ch == quote || ch == '\n' {
+                    return None;
+                }
+                spec.push(ch);
+            }
+        }
+        if !self.eat('}') || source.trim().is_empty() {
+            return None;
+        }
+        Some(FormatToken::Value {
+            source,
+            offset: start as u32,
+            repr,
+            spec,
+        })
     }
 
     fn skip_inline_whitespace(&mut self) {
@@ -626,12 +977,12 @@ impl<'a> Lexer<'a> {
     }
 }
 
-const fn is_ident_start(ch: char) -> bool {
-    ch == '_' || ch.is_ascii_alphabetic()
+fn is_ident_start(ch: char) -> bool {
+    ch == '_' || ch.is_alphabetic()
 }
 
-const fn is_ident_continue(ch: char) -> bool {
-    ch == '_' || ch.is_ascii_alphanumeric()
+fn is_ident_continue(ch: char) -> bool {
+    ch == '_' || ch.is_alphanumeric()
 }
 
 /// Formats tokens for snapshot tests.

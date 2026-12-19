@@ -1,6 +1,6 @@
 # ADR 0006: Staged speed, explicit workers, copy-on-message, and async I/O
 
-**Status:** Accepted
+**Status:** Accepted, steps 1, 2, and 5 amended by ADR 0007
 **Date:** 2026-12-19
 
 ## Context

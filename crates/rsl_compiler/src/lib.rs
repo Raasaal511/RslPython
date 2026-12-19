@@ -1,1045 +1,1949 @@
-//! AST to bytecode compiler.
+//! Typed AST to register bytecode compiler.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use rsl_ast::{
-    BinaryOp, ClassDef, ExceptHandler, Expr, ExprKind, FunctionDef, LogicalOp, Module, Stmt,
-    StmtKind, UnaryOp,
+    Arg, BinaryOp, ClassDef, Clause, ComprehensionKind, ExceptHandler, Expr, ExprKind, FormatPart,
+    FunctionDef, LogicalOp, Module, Param, ParamKind, Stmt, StmtKind, UnaryOp,
 };
-use rsl_bytecode::{Chunk, ClassDesc, Constant, ModuleBytecode, Op, TypeTag};
-use rsl_diagnostics::{Diagnostic, DiagnosticBag, Span};
+use rsl_bytecode::{Capture, Chunk, Constant, NO_NAME, Op, ParamInfo, Reg};
+use rsl_diagnostics::{Diagnostic, DiagnosticBag, ErrorCode, SourceFile, Span};
 use rsl_parser::parse;
-use rsl_types::{Flow, Type, TypeEnv, TypedModule, check_module_in, flow};
+use rsl_types::{Type, TypeEnv, TypedModule, check_module_in, declared_types, import_binding};
+
+mod names;
+
+use names::{bindings, captured, captured_by_expr};
+
+/// Registers one function may use.
+const MAX_REGISTERS: u16 = 60_000;
+/// Elements of a literal built from registers at once.
+const LITERAL_CHUNK: usize = 64;
+
+/// How module-level names are stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Names that no function uses live in registers until the module ends.
+    Script,
+    /// Every name is global and expression results are printed.
+    Interactive,
+}
 
 /// Compiler output.
 #[derive(Clone, Debug)]
 pub struct CompileOutput {
-    /// Compiled module, if compilation succeeded.
-    pub module: Option<ModuleBytecode>,
+    /// Compiled module body, if compilation succeeded.
+    pub module: Option<Arc<Chunk>>,
     /// Diagnostics from parse, type check, or compile.
     pub diagnostics: DiagnosticBag,
-    /// Global types after a successful check.
-    pub globals: TypeEnv,
+    /// Names, signatures, and classes after a successful check.
+    pub env: TypeEnv,
 }
 
-/// Parses, checks, and compiles source.
+/// Parses, checks, and compiles a standalone source text.
 #[must_use]
 pub fn compile_source(source: &str) -> CompileOutput {
-    compile_source_in(source, &TypeEnv::default())
+    compile_source_in(
+        &Arc::new(SourceFile::new("<string>", source)),
+        &TypeEnv::default(),
+        Mode::Script,
+    )
 }
 
 /// Parses, checks, and compiles source against a persistent type environment.
 #[must_use]
-pub fn compile_source_in(source: &str, env: &TypeEnv) -> CompileOutput {
-    let parsed = parse(source);
-    let mut diagnostics = parsed.diagnostics;
-    if diagnostics.has_errors() {
-        return CompileOutput {
-            module: Option::None,
-            diagnostics,
-            globals: env.clone(),
-        };
+pub fn compile_source_in(source: &Arc<SourceFile>, env: &TypeEnv, mode: Mode) -> CompileOutput {
+    let parsed = parse(&source.source);
+    let mut output = CompileOutput {
+        module: None,
+        diagnostics: parsed.diagnostics,
+        env: env.clone(),
+    };
+    if output.diagnostics.has_errors() {
+        return output;
     }
     let typed = check_module_in(&parsed.module, env);
     for diagnostic in typed.diagnostics.diagnostics() {
-        diagnostics.push(diagnostic.clone());
+        output.diagnostics.push(diagnostic.clone());
     }
-    if diagnostics.has_errors() {
-        return CompileOutput {
-            module: Option::None,
-            diagnostics,
-            globals: env.clone(),
-        };
+    if output.diagnostics.has_errors() {
+        return output;
     }
-    match compile_typed(&parsed.module, &typed) {
-        Ok(module) => CompileOutput {
-            module: Some(module),
-            diagnostics,
-            globals: typed.env(),
-        },
-        Err(error) => {
-            diagnostics.push(error);
-            CompileOutput {
-                module: Option::None,
-                diagnostics,
-                globals: env.clone(),
-            }
+    let mut compiler = Compiler {
+        typed: &typed,
+        source,
+        mode,
+        scopes: Vec::new(),
+    };
+    match compiler.module(&parsed.module) {
+        Ok(chunk) => {
+            output.module = Some(Arc::new(chunk));
+            output.env = typed.env;
         }
+        Err(diagnostic) => output.diagnostics.push(diagnostic),
     }
+    output
 }
 
-/// Compiles a parsed module.
-pub fn compile_module(module: &Module) -> Result<ModuleBytecode, Diagnostic> {
-    let typed = check_module_in(module, &TypeEnv::default());
-    if typed.diagnostics.has_errors() {
-        return Err(typed
-            .diagnostics
-            .diagnostics()
-            .first()
-            .cloned()
-            .unwrap_or_else(|| {
-                Diagnostic::error(
-                    rsl_diagnostics::ErrorCode::TypeError,
-                    "type check failed",
-                    module.span,
-                )
-            }));
-    }
-    compile_typed(module, &typed)
+type Result<T> = std::result::Result<T, Diagnostic>;
+
+/// Where a name lives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Register(Reg),
+    Cell(Reg),
+    Free(u16),
+    Global,
 }
 
-fn compile_typed(module: &Module, typed: &TypedModule) -> Result<ModuleBytecode, Diagnostic> {
-    let mut compiler = Compiler::new(typed.clone());
-    compiler.compile_module(module)?;
-    Ok(compiler.finish())
+/// Names that exist only in part of a function: comprehension variables and class members.
+struct Overlay {
+    names: HashMap<String, Place>,
+    is_class: bool,
 }
 
-struct Compiler {
-    typed: TypedModule,
-    functions: Vec<Chunk>,
-    function_index: HashMap<String, u16>,
-    classes: Vec<ClassDesc>,
+/// Work that leaving a region early must do.
+#[derive(Clone)]
+enum Block<'a> {
+    Loop { start: usize, breaks: Vec<usize> },
+    Handler,
+    Finally(&'a [Stmt]),
+    With(Reg),
 }
 
-struct LoopCtx {
-    start: usize,
-    is_for: bool,
-    breaks: Vec<usize>,
-}
-
-struct FnCompiler<'a> {
+struct Scope<'a> {
     chunk: Chunk,
-    locals: HashMap<String, u16>,
-    local_types: HashMap<String, Type>,
-    is_function: bool,
-    loops: Vec<LoopCtx>,
-    typed: &'a TypedModule,
+    is_module: bool,
+    places: HashMap<String, Place>,
+    overlays: Vec<Overlay>,
+    globals: HashSet<String>,
+    nonlocals: HashSet<String>,
+    /// Names that nested functions capture.
+    captured: HashSet<String>,
+    free: HashMap<String, u16>,
+    /// Declared types of local names.
+    declared: HashMap<String, Type>,
+    /// Names known to be set at this point.
+    assigned: HashSet<String>,
+    blocks: Vec<Block<'a>>,
+    /// Registers of exceptions being handled, innermost last.
+    handled: Vec<Reg>,
     return_type: Type,
-    functions: HashMap<String, u16>,
+    next: Reg,
+    constants: HashMap<String, u16>,
+    names: HashMap<String, u16>,
+    /// Set when a limit of the bytecode format was exceeded.
+    overflow: bool,
 }
 
-impl Compiler {
-    fn new(typed: TypedModule) -> Self {
+impl Scope<'_> {
+    fn new(name: &str, source: &Arc<SourceFile>, is_module: bool) -> Self {
         Self {
-            typed,
-            functions: Vec::new(),
-            function_index: HashMap::new(),
-            classes: Vec::new(),
+            chunk: Chunk::new(name, Arc::clone(source)),
+            is_module,
+            places: HashMap::new(),
+            overlays: Vec::new(),
+            globals: HashSet::new(),
+            nonlocals: HashSet::new(),
+            captured: HashSet::new(),
+            free: HashMap::new(),
+            declared: HashMap::new(),
+            assigned: HashSet::new(),
+            blocks: Vec::new(),
+            handled: Vec::new(),
+            return_type: Type::Any,
+            next: 0,
+            constants: HashMap::new(),
+            names: HashMap::new(),
+            overflow: false,
         }
     }
 
-    fn compile_module(&mut self, module: &Module) -> Result<(), Diagnostic> {
-        self.collect_defs(&module.body);
-        self.compile_defs(&module.body)?;
-        let mut main = FnCompiler::new("<module>", true, &self.typed, Type::Any);
-        main.functions.clone_from(&self.function_index);
-        for stmt in &module.body {
-            match &stmt.kind {
-                StmtKind::Function(function) => {
-                    self.emit_function_binding(&mut main, &function.name, function.span);
-                }
-                StmtKind::Class(class) => {
-                    self.emit_class_binding(&mut main, class);
-                }
-                _ => main.compile_stmt(stmt, &self.function_index)?,
-            }
-        }
-        let none_index = main.chunk.add_constant(Constant::None);
-        main.chunk.emit(Op::Constant(none_index), module.span);
-        main.chunk.emit(Op::Return, module.span);
-        peephole(&mut main.chunk);
-        self.functions.insert(0, main.chunk);
-        Ok(())
+    fn index(&mut self, index: usize) -> u16 {
+        u16::try_from(index)
+            .ok()
+            .filter(|index| *index != NO_NAME)
+            .unwrap_or_else(|| {
+                self.overflow = true;
+                0
+            })
     }
 
-    fn collect_defs(&mut self, body: &[Stmt]) {
-        for stmt in body {
-            match &stmt.kind {
-                StmtKind::Function(function) => {
-                    let index = u16::try_from(self.functions.len()).unwrap_or(u16::MAX);
-                    self.function_index.insert(function.name.clone(), index);
-                    self.functions.push(Chunk::new(&function.name));
-                }
-                StmtKind::Class(class) => {
-                    let mut methods = Vec::new();
-                    for item in &class.body {
-                        if let StmtKind::Function(function) = &item.kind {
-                            let qualified = format!("{}.{}", class.name, function.name);
-                            let index = u16::try_from(self.functions.len()).unwrap_or(u16::MAX);
-                            self.function_index.insert(qualified, index);
-                            self.functions.push(Chunk::new(&function.name));
-                            methods.push((function.name.clone(), index));
-                        }
-                    }
-                    self.classes.push(ClassDesc {
-                        name: class.name.clone(),
-                        bases: class.bases.clone(),
-                        methods,
-                    });
-                }
-                _ => {}
-            }
+    fn alloc(&mut self) -> Reg {
+        let reg = self.next;
+        if reg >= MAX_REGISTERS {
+            self.overflow = true;
+            return reg;
         }
+        self.next += 1;
+        self.chunk.registers = self.chunk.registers.max(self.next);
+        reg
     }
 
-    fn compile_defs(&mut self, body: &[Stmt]) -> Result<(), Diagnostic> {
-        for stmt in body {
-            match &stmt.kind {
-                StmtKind::Function(function) => self.compile_function(function, &function.name)?,
-                StmtKind::Class(class) => {
-                    for item in &class.body {
-                        if let StmtKind::Function(function) = &item.kind {
-                            let qualified = format!("{}.{}", class.name, function.name);
-                            self.compile_function(function, &qualified)?;
-                        }
-                    }
-                }
-                _ => {}
-            }
+    fn constant(&mut self, constant: Constant) -> u16 {
+        // The debug form keeps `1`, `1.0`, `True`, and `"1"` apart.
+        let key = format!("{constant:?}");
+        if let Some(index) = self.constants.get(&key) {
+            return *index;
         }
-        Ok(())
+        let index = self.index(self.chunk.constants.len());
+        self.chunk.constants.push(constant);
+        self.constants.insert(key, index);
+        index
     }
 
-    fn emit_function_binding(&self, main: &mut FnCompiler<'_>, name: &str, span: Span) {
-        let name_index = main.chunk.add_name(name);
-        let fn_index = *self.function_index.get(name).unwrap_or(&0);
-        let const_index = main.chunk.add_constant(Constant::Function(fn_index));
-        main.chunk.emit(Op::Constant(const_index), span);
-        main.chunk.emit(Op::StoreGlobal(name_index), span);
+    fn name(&mut self, name: &str) -> u16 {
+        if let Some(index) = self.names.get(name) {
+            return *index;
+        }
+        let index = self.index(self.chunk.names.len());
+        self.chunk.names.push(name.to_string());
+        self.names.insert(name.to_string(), index);
+        index
     }
 
-    fn emit_class_binding(&self, main: &mut FnCompiler<'_>, class: &ClassDef) {
-        let class_index = self
-            .classes
-            .iter()
-            .position(|desc| desc.name == class.name)
-            .and_then(|index| u16::try_from(index).ok())
-            .unwrap_or(u16::MAX);
-        main.chunk.emit(Op::MakeClass(class_index), class.span);
-        let name_index = main.chunk.add_name(&class.name);
-        main.chunk.emit(Op::StoreGlobal(name_index), class.span);
+    fn emit(&mut self, op: Op, span: Span) -> usize {
+        self.chunk.code.push(op);
+        self.chunk.spans.push(span);
+        self.chunk.code.len() - 1
     }
 
-    fn compile_function(&mut self, function: &FunctionDef, key: &str) -> Result<(), Diagnostic> {
-        let signature = self.typed.signature(key).cloned();
-        let return_type = signature
-            .as_ref()
-            .map_or(Type::Any, |sig| sig.return_type.clone());
-        let mut compiler = FnCompiler::new(&function.name, true, &self.typed, return_type.clone());
-        compiler.functions.clone_from(&self.function_index);
-        compiler.chunk.arity = u8::try_from(function.params.len()).unwrap_or(u8::MAX);
-        for (index, param) in function.params.iter().enumerate() {
-            compiler.add_local(&param.name);
-            let ty = signature
-                .as_ref()
-                .and_then(|sig| sig.params.get(index).cloned())
-                .unwrap_or(Type::Any);
-            compiler.local_types.insert(param.name.clone(), ty.clone());
-            compiler.chunk.param_types.push(type_to_tag(&ty));
-        }
-        compiler.chunk.return_type = type_to_tag(&return_type);
-        compiler.chunk.is_async = function.is_async;
-        for stmt in &function.body {
-            compiler.compile_stmt(stmt, &self.function_index)?;
-        }
-        let none_index = compiler.chunk.add_constant(Constant::None);
-        compiler.chunk.emit(Op::Constant(none_index), function.span);
-        compiler.emit_return_cast(function.span, &Type::None);
-        compiler.chunk.emit(Op::Return, function.span);
-        if let Some(index) = self.function_index.get(key) {
-            peephole(&mut compiler.chunk);
-            self.functions[*index as usize] = compiler.chunk;
-        }
-        Ok(())
+    const fn here(&self) -> usize {
+        self.chunk.code.len()
     }
 
-    fn finish(self) -> ModuleBytecode {
-        let mut functions = self.functions;
-        let main = functions.remove(0);
-        let mut exports: Vec<(String, String)> = self
-            .typed
-            .globals
-            .iter()
-            .map(|(name, binding)| (name.clone(), binding.ty.name().to_string()))
-            .collect();
-        exports.sort_by(|left, right| left.0.cmp(&right.0));
-        ModuleBytecode {
-            main,
-            functions,
-            classes: self.classes,
-            exports,
+    /// Points the jumps at the next instruction.
+    fn patch(&mut self, jumps: &[usize]) {
+        let here = self.here();
+        self.patch_to(jumps, here);
+    }
+
+    fn patch_to(&mut self, jumps: &[usize], target: usize) {
+        let target = u32::try_from(target).unwrap_or(u32::MAX);
+        for jump in jumps {
+            let op = &mut self.chunk.code[*jump];
+            *op = match *op {
+                Op::JumpIfFalse(reg, _) => Op::JumpIfFalse(reg, target),
+                Op::JumpIfTrue(reg, _) => Op::JumpIfTrue(reg, target),
+                Op::PushHandler(reg, _) => Op::PushHandler(reg, target),
+                _ => Op::Jump(target),
+            };
         }
     }
 }
 
-impl<'a> FnCompiler<'a> {
-    fn new(name: &str, is_function: bool, typed: &'a TypedModule, return_type: Type) -> Self {
-        Self {
-            chunk: Chunk::new(name),
-            locals: HashMap::new(),
-            local_types: HashMap::new(),
-            is_function,
-            loops: Vec::new(),
-            typed,
-            return_type,
-            functions: HashMap::new(),
+struct Compiler<'a> {
+    typed: &'a TypedModule,
+    source: &'a Arc<SourceFile>,
+    mode: Mode,
+    scopes: Vec<Scope<'a>>,
+}
+
+impl<'a> Compiler<'a> {
+    /// The scope being compiled. `scopes` is never empty while compiling.
+    fn scope(&mut self) -> &mut Scope<'a> {
+        let last = self.scopes.len() - 1;
+        &mut self.scopes[last]
+    }
+
+    fn emit(&mut self, op: Op, span: Span) -> usize {
+        self.scope().emit(op, span)
+    }
+
+    fn alloc(&mut self) -> Reg {
+        self.scope().alloc()
+    }
+
+    fn module(&mut self, module: &'a Module) -> Result<Chunk> {
+        let mut scope = Scope::new("<module>", self.source, true);
+        scope.captured = captured(&module.body);
+        for (name, binding) in &self.typed.env.globals {
+            if binding.annotated {
+                scope.declared.insert(name.clone(), binding.ty.clone());
+            }
+        }
+        let mut kept = Vec::new();
+        if self.mode == Mode::Script {
+            for name in bindings(&module.body).locals {
+                // A builtin name may fall back to the builtin when the binding did not run.
+                if scope.captured.contains(&name) || is_builtin(&name) {
+                    continue;
+                }
+                let reg = scope.alloc();
+                scope.places.insert(name.clone(), Place::Register(reg));
+                kept.push((name, reg));
+            }
+        }
+        self.scopes.push(scope);
+        self.body(&module.body)?;
+        let end = Span::point(module.span.end);
+        for (name, reg) in kept {
+            let index = self.scope().name(&name);
+            self.emit(Op::StoreGlobal(reg, u32::from(index)), end);
+        }
+        self.emit(Op::ReturnNone, end);
+        self.finish_scope(module.span)
+    }
+
+    fn finish_scope(&mut self, span: Span) -> Result<Chunk> {
+        match self.scopes.pop() {
+            Some(scope) if !scope.overflow => Ok(scope.chunk),
+            _ => Err(error("this function is too large to compile", span)),
         }
     }
 
-    fn compile_stmt(
-        &mut self,
-        stmt: &Stmt,
-        functions: &HashMap<String, u16>,
-    ) -> Result<(), Diagnostic> {
+    // Names ------------------------------------------------------------------------------------
+
+    fn resolve(&mut self, name: &str) -> Place {
+        let scope = self.scope();
+        if let Some(place) = scope
+            .overlays
+            .iter()
+            .rev()
+            .find_map(|overlay| overlay.names.get(name))
+        {
+            return *place;
+        }
+        if scope.globals.contains(name) {
+            return Place::Global;
+        }
+        if let Some(place) = scope.places.get(name) {
+            return *place;
+        }
+        let level = self.scopes.len() - 1;
+        self.capture(level, name).map_or(Place::Global, Place::Free)
+    }
+
+    /// Finds `name` in the functions around `level` and threads its cell inwards.
+    fn capture(&mut self, level: usize, name: &str) -> Option<u16> {
+        if level == 0 {
+            return None;
+        }
+        if let Some(index) = self.scopes[level].free.get(name) {
+            return Some(*index);
+        }
+        let parent = &self.scopes[level - 1];
+        let overlay = parent
+            .overlays
+            .iter()
+            .rev()
+            .filter(|overlay| !overlay.is_class)
+            .find_map(|overlay| overlay.names.get(name));
+        let place = if parent.globals.contains(name) {
+            return None;
+        } else {
+            overlay.or_else(|| parent.places.get(name)).copied()
+        };
+        let capture = match place {
+            Some(Place::Cell(reg)) => Capture::Local(reg),
+            Some(_) => return None,
+            None => Capture::Free(self.capture(level - 1, name)?),
+        };
+        let scope = &mut self.scopes[level];
+        let index = scope.index(scope.chunk.captures.len());
+        scope.chunk.captures.push(capture);
+        scope.free.insert(name.to_string(), index);
+        Some(index)
+    }
+
+    /// Declared type that a store to `name` must respect.
+    fn declared(&mut self, name: &str) -> Option<Type> {
+        let scope = self.scope();
+        if scope.overlays.iter().any(|it| it.names.contains_key(name)) {
+            return None;
+        }
+        if scope.globals.contains(name) {
+            return self.scopes[0].declared.get(name).cloned();
+        }
+        if !scope.nonlocals.contains(name) {
+            return scope.declared.get(name).cloned();
+        }
+        self.scopes
+            .iter()
+            .rev()
+            .skip(1)
+            .find(|scope| scope.places.contains_key(name))
+            .and_then(|scope| scope.declared.get(name).cloned())
+    }
+
+    fn load_name(&mut self, name: &str, dst: Reg, span: Span) {
+        match self.resolve(name) {
+            Place::Register(reg) => {
+                self.check_assigned(name, reg, span);
+                if reg != dst {
+                    self.emit(Op::Move(dst, reg), span);
+                }
+            }
+            Place::Cell(reg) => {
+                self.emit(Op::LoadCell(dst, reg), span);
+            }
+            Place::Free(index) => {
+                self.emit(Op::LoadFree(dst, index), span);
+            }
+            Place::Global => {
+                let index = self.scope().name(name);
+                self.emit(Op::LoadGlobal(dst, u32::from(index)), span);
+            }
+        }
+    }
+
+    fn check_assigned(&mut self, name: &str, reg: Reg, span: Span) {
+        let scope = self.scope();
+        let overlay = scope.overlays.iter().any(|it| it.names.contains_key(name));
+        if !overlay && !scope.assigned.contains(name) {
+            let index = scope.name(name);
+            scope.emit(Op::CheckLocal(reg, index), span);
+            scope.assigned.insert(name.to_string());
+        }
+    }
+
+    /// Stores a register, checking the declared type unless `value` proves it.
+    fn store_name(&mut self, name: &str, mut src: Reg, value: Option<Span>, span: Span) {
+        if let Some(ty) = self.declared(name)
+            && value.is_none_or(|value| self.typed.needs_cast(&ty, value))
+        {
+            let checked = self.alloc();
+            self.emit(Op::Move(checked, src), span);
+            self.cast(checked, &ty, span);
+            src = checked;
+        }
+        match self.resolve(name) {
+            Place::Register(reg) => {
+                if reg != src {
+                    self.emit(Op::Move(reg, src), span);
+                }
+            }
+            Place::Cell(reg) => {
+                self.emit(Op::StoreCell(reg, src), span);
+            }
+            Place::Free(index) => {
+                self.emit(Op::StoreFree(index, src), span);
+            }
+            Place::Global => {
+                let index = self.scope().name(name);
+                self.emit(Op::StoreGlobal(src, u32::from(index)), span);
+            }
+        }
+        self.scope().assigned.insert(name.to_string());
+    }
+
+    fn cast(&mut self, reg: Reg, ty: &Type, span: Span) {
+        let scope = self.scope();
+        let position = scope.chunk.types.iter().position(|known| known == ty);
+        let index = position.unwrap_or_else(|| {
+            scope.chunk.types.push(ty.clone());
+            scope.chunk.types.len() - 1
+        });
+        let index = scope.index(index);
+        scope.emit(Op::Cast(reg, index), span);
+    }
+
+    // Statements -------------------------------------------------------------------------------
+
+    fn body(&mut self, body: &'a [Stmt]) -> Result<()> {
+        for stmt in body {
+            let mark = self.scope().next;
+            self.stmt(stmt)?;
+            self.scope().next = mark;
+        }
+        Ok(())
+    }
+
+    /// Compiles a body that may not run, and returns the names it certainly sets.
+    ///
+    /// `None` means that control never leaves the body through its end.
+    fn branch(&mut self, body: &'a [Stmt]) -> Result<Option<HashSet<String>>> {
+        let before = self.scope().assigned.clone();
+        self.body(body)?;
+        let after = std::mem::replace(&mut self.scope().assigned, before);
+        let leaves = body.last().is_some_and(|stmt| {
+            matches!(
+                stmt.kind,
+                StmtKind::Return(_) | StmtKind::Raise(_) | StmtKind::Break | StmtKind::Continue
+            )
+        });
+        Ok((!leaves).then_some(after))
+    }
+
+    /// Keeps the names that every branch sets.
+    fn merge(&mut self, branches: impl IntoIterator<Item = Option<HashSet<String>>>) {
+        let merged = branches
+            .into_iter()
+            .flatten()
+            .reduce(|left, right| left.intersection(&right).cloned().collect());
+        if let Some(merged) = merged {
+            self.scope().assigned = merged;
+        }
+    }
+
+    fn stmt(&mut self, stmt: &'a Stmt) -> Result<()> {
+        let span = stmt.span;
         match &stmt.kind {
             StmtKind::Expr(expr) => {
-                self.compile_expr(expr)?;
-                self.chunk.emit(Op::Pop, stmt.span);
+                let echo = self.mode == Mode::Interactive && self.scope().is_module;
+                if !echo && matches!(expr.kind, ExprKind::String(_)) {
+                    return Ok(());
+                }
+                let reg = self.expr(expr)?;
+                if echo {
+                    self.emit(Op::Echo(reg), span);
+                }
             }
-            StmtKind::Assign {
-                name,
-                annotation,
-                value,
-            } => {
-                self.compile_expr(value)?;
-                let expected = self.assign_type(name, annotation.as_ref());
-                self.emit_cast_if_needed(value.span, &expected, stmt.span);
-                self.store_name(name, stmt.span);
-                self.remember_binding(name, expected, annotation.is_some());
+            StmtKind::Assign { name, value, .. } | StmtKind::Const { name, value, .. } => {
+                self.assign(name, value, span)?;
             }
-            StmtKind::Function(_) | StmtKind::Class(_) | StmtKind::Pass => {}
+            StmtKind::Unpack { targets, value } => self.unpack(targets, value, span)?,
+            StmtKind::AugAssign { target, op, value } => {
+                self.aug_assign(target, *op, value, span)?;
+            }
             StmtKind::AssignAttr {
                 target,
                 name,
                 value,
             } => {
-                self.compile_expr(target)?;
-                self.compile_expr(value)?;
-                let index = self.chunk.add_name(name);
-                self.chunk.emit(Op::SetAttr(index), stmt.span);
+                let target = self.expr(target)?;
+                let value = self.expr(value)?;
+                let name = self.scope().name(name);
+                self.emit(Op::SetAttr(target, name, value), span);
             }
             StmtKind::AssignIndex {
                 target,
                 index,
                 value,
             } => {
-                self.compile_expr(target)?;
-                self.compile_expr(index)?;
-                self.compile_expr(value)?;
-                self.chunk.emit(Op::SetIndex, stmt.span);
+                let target = self.expr(target)?;
+                let index = self.expr(index)?;
+                let value = self.expr(value)?;
+                self.emit(Op::SetIndex(target, index, value), span);
             }
-            StmtKind::Break => self.compile_break(stmt.span)?,
-            StmtKind::Continue => self.compile_continue(stmt.span)?,
-            StmtKind::Const {
-                name,
-                annotation,
-                value,
-            } => {
-                self.compile_expr(value)?;
-                let expected = self.assign_type(name, annotation.as_ref());
-                self.emit_cast_if_needed(value.span, &expected, stmt.span);
-                self.store_const(name, stmt.span);
-                self.remember_binding(name, expected, annotation.is_some());
-            }
-            StmtKind::Try {
-                body,
-                handlers,
-                finally_body,
-            } => self.compile_try(body, handlers, finally_body, stmt.span, functions)?,
-            StmtKind::Raise(value) => {
-                if let Some(value) = value {
-                    self.compile_expr(value)?;
-                } else {
-                    let index = self.chunk.add_constant(Constant::None);
-                    self.chunk.emit(Op::Constant(index), stmt.span);
-                }
-                self.chunk.emit(Op::Raise, stmt.span);
-            }
-            StmtKind::Import { module, alias } => {
-                let module_index = self.chunk.add_name(module);
-                self.chunk.emit(Op::Import(module_index), stmt.span);
-                let binding = alias
-                    .as_deref()
-                    .unwrap_or_else(|| module.rsplit('.').next().unwrap_or(module));
-                self.store_name(binding, stmt.span);
-            }
-            StmtKind::ImportFrom { module, names } => {
-                let module_index = self.chunk.add_name(module);
-                for (name, alias) in names {
-                    let name_index = self.chunk.add_name(name);
-                    self.chunk
-                        .emit(Op::ImportFrom(module_index, name_index), stmt.span);
-                    let binding = alias.as_deref().unwrap_or(name);
-                    self.store_name(binding, stmt.span);
+            StmtKind::Delete(targets) => {
+                for target in targets {
+                    match &target.kind {
+                        ExprKind::Index { target, index } => {
+                            let target = self.expr(target)?;
+                            let index = self.expr(index)?;
+                            self.emit(Op::DelIndex(target, index), span);
+                        }
+                        ExprKind::Attr { target, name } => {
+                            let target = self.expr(target)?;
+                            let name = self.scope().name(name);
+                            self.emit(Op::DelAttr(target, name), span);
+                        }
+                        _ => return Err(error("cannot delete this expression", target.span)),
+                    }
                 }
             }
-            StmtKind::Return(value) => {
-                let actual = if let Some(value) = value {
-                    self.compile_expr(value)?;
-                    self.typed.expr_type(value.span)
+            StmtKind::Assert { condition, message } => {
+                let passed = self.jump_if(condition, true)?;
+                let reg = self.alloc();
+                if let Some(message) = message {
+                    self.expr_to(message, reg)?;
                 } else {
-                    let index = self.chunk.add_constant(Constant::None);
-                    self.chunk.emit(Op::Constant(index), stmt.span);
-                    Type::None
-                };
-                self.emit_return_cast(stmt.span, &actual);
-                self.chunk.emit(Op::Return, stmt.span);
+                    self.load_constant(reg, Constant::String(String::new()), span);
+                }
+                self.emit(Op::RaiseAssert(reg), span);
+                self.scope().patch(&passed);
+            }
+            StmtKind::Global(_) | StmtKind::Pass => {}
+            StmtKind::Nonlocal(names) => {
+                for name in names {
+                    if !matches!(self.resolve(name), Place::Free(_)) {
+                        return Err(error(
+                            format!("no enclosing function binds nonlocal `{name}`"),
+                            span,
+                        ));
+                    }
+                }
+            }
+            StmtKind::Function(function) => {
+                let reg = self.function(function)?;
+                self.store_name(&function.name, reg, None, span);
+            }
+            StmtKind::Class(class) => {
+                let reg = self.class(class)?;
+                self.store_name(&class.name, reg, None, span);
+            }
+            StmtKind::Return(value) => self.return_stmt(value.as_ref(), span)?,
+            StmtKind::Break | StmtKind::Continue => {
+                self.leave_loop(matches!(stmt.kind, StmtKind::Break), span)?;
             }
             StmtKind::If {
                 condition,
                 then_body,
                 elifs,
                 else_body,
-            } => self.compile_if(condition, then_body, elifs, else_body, stmt.span, functions)?,
+            } => self.if_stmt(condition, then_body, elifs, else_body, span)?,
             StmtKind::While { condition, body } => {
-                self.compile_while(condition, body, stmt.span, functions)?;
+                let start = self.scope().here();
+                let exit = self.jump_if(condition, false)?;
+                self.loop_body(start, body, span)?;
+                self.scope().patch(&exit);
+                self.end_loop();
             }
-            StmtKind::For { name, iter, body } => {
-                self.compile_for(name, iter, body, stmt.span, functions)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn compile_if(
-        &mut self,
-        condition: &Expr,
-        then_body: &[Stmt],
-        elifs: &[(Expr, Vec<Stmt>)],
-        else_body: &[Stmt],
-        span: Span,
-        functions: &HashMap<String, u16>,
-    ) -> Result<(), Diagnostic> {
-        self.compile_expr(condition)?;
-        let mut end_jumps = Vec::new();
-        let mut next_jump = self.emit_jump(Op::PopJumpIfFalse(0), span);
-        self.compile_body(then_body, functions)?;
-        end_jumps.push(self.emit_jump(Op::Jump(0), span));
-        self.patch_jump(next_jump);
-
-        for (elif_cond, elif_body) in elifs {
-            self.compile_expr(elif_cond)?;
-            next_jump = self.emit_jump(Op::PopJumpIfFalse(0), elif_cond.span);
-            self.compile_body(elif_body, functions)?;
-            end_jumps.push(self.emit_jump(Op::Jump(0), elif_cond.span));
-            self.patch_jump(next_jump);
-        }
-        self.compile_body(else_body, functions)?;
-        for jump in end_jumps {
-            self.patch_jump(jump);
-        }
-        Ok(())
-    }
-
-    fn compile_while(
-        &mut self,
-        condition: &Expr,
-        body: &[Stmt],
-        span: Span,
-        functions: &HashMap<String, u16>,
-    ) -> Result<(), Diagnostic> {
-        let loop_start = self.chunk.code.len();
-        self.loops.push(LoopCtx {
-            start: loop_start,
-            is_for: false,
-            breaks: Vec::new(),
-        });
-        self.compile_expr(condition)?;
-        let exit = self.emit_jump(Op::PopJumpIfFalse(0), span);
-        self.compile_body(body, functions)?;
-        self.emit_loop(loop_start, span);
-        self.patch_jump(exit);
-        self.finish_loop(exit);
-        Ok(())
-    }
-
-    fn compile_for(
-        &mut self,
-        name: &str,
-        iter: &Expr,
-        body: &[Stmt],
-        span: Span,
-        functions: &HashMap<String, u16>,
-    ) -> Result<(), Diagnostic> {
-        self.compile_expr(iter)?;
-        self.chunk.emit(Op::GetIter, iter.span);
-        let loop_start = self.chunk.code.len();
-        self.loops.push(LoopCtx {
-            start: loop_start,
-            is_for: true,
-            breaks: Vec::new(),
-        });
-        let exit = self.emit_jump(Op::ForIter(0), span);
-        self.store_name(name, span);
-        self.remember_binding(name, Type::Any, false);
-        self.compile_body(body, functions)?;
-        self.emit_loop(loop_start, span);
-        self.patch_jump(exit);
-        self.chunk.emit(Op::Pop, span);
-        self.finish_loop(exit);
-        Ok(())
-    }
-
-    fn compile_break(&mut self, span: Span) -> Result<(), Diagnostic> {
-        if self.loops.is_empty() {
-            return Err(Diagnostic::error(
-                rsl_diagnostics::ErrorCode::UnexpectedToken,
-                "`break` outside loop",
-                span,
-            ));
-        }
-        if self.loops.last().is_some_and(|ctx| ctx.is_for) {
-            self.chunk.emit(Op::Pop, span);
-        }
-        let jump = self.emit_jump(Op::Jump(0), span);
-        if let Some(ctx) = self.loops.last_mut() {
-            ctx.breaks.push(jump);
-        }
-        Ok(())
-    }
-
-    fn compile_continue(&mut self, span: Span) -> Result<(), Diagnostic> {
-        let Some(start) = self.loops.last().map(|ctx| ctx.start) else {
-            return Err(Diagnostic::error(
-                rsl_diagnostics::ErrorCode::UnexpectedToken,
-                "`continue` outside loop",
-                span,
-            ));
-        };
-        self.emit_loop(start, span);
-        Ok(())
-    }
-
-    fn finish_loop(&mut self, _exit: usize) {
-        if let Some(ctx) = self.loops.pop() {
-            for jump in ctx.breaks {
-                self.patch_jump(jump);
-            }
-        }
-    }
-
-    fn compile_body(
-        &mut self,
-        body: &[Stmt],
-        functions: &HashMap<String, u16>,
-    ) -> Result<(), Diagnostic> {
-        for stmt in body {
-            self.compile_stmt(stmt, functions)?;
-        }
-        Ok(())
-    }
-
-    fn compile_expr(&mut self, expr: &Expr) -> Result<(), Diagnostic> {
-        match &expr.kind {
-            ExprKind::Int(value) => {
-                let index = self.chunk.add_constant(Constant::Int(*value));
-                self.chunk.emit(Op::Constant(index), expr.span);
-            }
-            ExprKind::Float(value) => {
-                let index = self.chunk.add_constant(Constant::Float(*value));
-                self.chunk.emit(Op::Constant(index), expr.span);
-            }
-            ExprKind::String(value) => {
-                let index = self.chunk.add_constant(Constant::String(value.clone()));
-                self.chunk.emit(Op::Constant(index), expr.span);
-            }
-            ExprKind::Bool(value) => {
-                let index = self.chunk.add_constant(Constant::Bool(*value));
-                self.chunk.emit(Op::Constant(index), expr.span);
-            }
-            ExprKind::None => {
-                let index = self.chunk.add_constant(Constant::None);
-                self.chunk.emit(Op::Constant(index), expr.span);
-            }
-            ExprKind::Name(name) => self.load_name(name, expr.span),
-            ExprKind::Dict(pairs) => {
-                for (key, value) in pairs {
-                    self.compile_expr(key)?;
-                    self.compile_expr(value)?;
-                }
-                let count = u16::try_from(pairs.len()).unwrap_or(u16::MAX);
-                self.chunk.emit(Op::MakeDict(count), expr.span);
-            }
-            ExprKind::List(items) => {
-                for item in items {
-                    self.compile_expr(item)?;
-                }
-                let count = u16::try_from(items.len()).unwrap_or(u16::MAX);
-                self.chunk.emit(Op::MakeList(count), expr.span);
-            }
-            ExprKind::Unary { op, expr: inner } => {
-                self.compile_expr(inner)?;
-                let opcode = match op {
-                    UnaryOp::Plus => Op::Plus,
-                    UnaryOp::Minus => Op::Neg,
-                    UnaryOp::Not => Op::Not,
-                };
-                self.chunk.emit(opcode, expr.span);
-            }
-            ExprKind::Binary { left, op, right } => {
-                self.compile_expr(left)?;
-                self.compile_expr(right)?;
-                self.chunk.emit(binary_op(*op), expr.span);
-            }
-            ExprKind::Logical { left, op, right } => {
-                self.compile_expr(left)?;
-                let jump = match op {
-                    LogicalOp::And => self.emit_jump(Op::JumpIfFalse(0), expr.span),
-                    LogicalOp::Or => self.emit_jump(Op::JumpIfTrue(0), expr.span),
-                };
-                self.chunk.emit(Op::Pop, expr.span);
-                self.compile_expr(right)?;
-                self.patch_jump(jump);
-            }
-            ExprKind::Call { callee, args } => self.compile_call(callee, args, expr.span)?,
-            ExprKind::Index { target, index } => {
-                self.compile_expr(target)?;
-                self.compile_expr(index)?;
-                self.chunk.emit(Op::Index, expr.span);
-            }
-            ExprKind::Attr { target, name } => {
-                self.compile_expr(target)?;
-                let index = self.chunk.add_name(name);
-                self.chunk.emit(Op::GetAttr(index), expr.span);
-            }
-            ExprKind::Await(inner) => {
-                if !self.chunk.is_async {
-                    return Err(Diagnostic::error(
-                        rsl_diagnostics::ErrorCode::TypeError,
-                        "`await` is only allowed inside `async def`",
-                        expr.span,
-                    ));
-                }
-                self.compile_expr(inner)?;
-                self.chunk.emit(Op::Await, expr.span);
-            }
-        }
-        Ok(())
-    }
-
-    fn compile_call(&mut self, callee: &Expr, args: &[Expr], span: Span) -> Result<(), Diagnostic> {
-        let signature = self.call_signature(callee);
-        if let ExprKind::Attr { target, name } = &callee.kind {
-            self.compile_expr(target)?;
-            let name_index = self.chunk.add_name(name);
-            self.chunk.emit(Op::GetAttr(name_index), callee.span);
-        } else {
-            self.compile_expr(callee)?;
-        }
-        for (index, arg) in args.iter().enumerate() {
-            self.compile_expr(arg)?;
-            if let Some(sig) = &signature {
-                let param_index = if matches!(callee.kind, ExprKind::Attr { .. }) {
-                    index + 1
+            StmtKind::For { target, iter, body } => self.for_stmt(target, iter, body, span)?,
+            StmtKind::Try {
+                body,
+                handlers,
+                else_body,
+                finally_body,
+            } => self.try_stmt(body, handlers, else_body, finally_body, span)?,
+            StmtKind::With { items, body } => self.with_stmt(items, body, span)?,
+            StmtKind::Raise(value) => {
+                if let Some(value) = value {
+                    let reg = self.expr(value)?;
+                    self.emit(Op::Raise(reg), span);
+                } else if let Some(reg) = self.scope().handled.last().copied() {
+                    self.emit(Op::Reraise(reg), span);
                 } else {
-                    index
-                };
-                if let Some(expected) = sig.params.get(param_index) {
-                    self.emit_cast_if_needed(arg.span, expected, arg.span);
+                    self.emit(Op::RaiseNothing, span);
+                }
+            }
+            StmtKind::Import { module, alias } => {
+                let reg = self.alloc();
+                let index = self.scope().name(module);
+                self.emit(Op::Import(reg, index), span);
+                self.store_name(import_binding(module, alias.as_deref()), reg, None, span);
+            }
+            StmtKind::ImportFrom { module, names } => {
+                let module = self.scope().name(module);
+                for (name, alias) in names {
+                    let reg = self.alloc();
+                    let index = self.scope().name(name);
+                    self.emit(Op::ImportFrom(reg, module, index), span);
+                    self.store_name(alias.as_deref().unwrap_or(name), reg, None, span);
                 }
             }
         }
-        let argc = u8::try_from(args.len()).unwrap_or(u8::MAX);
-        self.chunk.emit(Op::Call(argc), span);
         Ok(())
     }
 
-    fn call_signature(&self, callee: &Expr) -> Option<rsl_types::FunctionSig> {
-        match &callee.kind {
-            ExprKind::Name(name) => self.typed.signature(name).cloned(),
-            ExprKind::Attr { target, name } => {
-                if let Type::Class(class_name) = self.typed.expr_type(target.span) {
-                    self.typed
-                        .signature(&format!("{class_name}.{name}"))
-                        .cloned()
-                } else {
-                    Option::None
-                }
-            }
-            _ => Option::None,
-        }
-    }
-
-    fn load_name(&mut self, name: &str, span: Span) {
-        if self.is_function
-            && let Some(slot) = self.locals.get(name).copied()
+    fn assign(&mut self, name: &str, value: &'a Expr, span: Span) -> Result<()> {
+        // Writing the result straight into the variable is safe only when the last
+        // instruction of the expression is the single one that writes it.
+        if writes_once(value)
+            && let Place::Register(reg) = self.resolve(name)
+            && self
+                .declared(name)
+                .is_none_or(|ty| !self.typed.needs_cast(&ty, value.span))
         {
-            self.chunk.emit(Op::LoadLocal(slot), span);
-            return;
-        }
-        if let Some(index) = self.functions.get(name).copied() {
-            let constant = self.chunk.add_constant(Constant::Function(index));
-            self.chunk.emit(Op::Constant(constant), span);
-            return;
-        }
-        let index = self.chunk.add_name(name);
-        self.chunk.emit(Op::LoadGlobal(index), span);
-    }
-
-    fn store_const(&mut self, name: &str, span: Span) {
-        if self.is_function {
-            let slot = self
-                .locals
-                .get(name)
-                .copied()
-                .unwrap_or_else(|| self.add_local(name));
-            self.chunk.emit(Op::StoreConstLocal(slot), span);
-            return;
-        }
-        let index = self.chunk.add_name(name);
-        self.chunk.emit(Op::StoreConst(index), span);
-    }
-
-    fn compile_try(
-        &mut self,
-        body: &[Stmt],
-        handlers: &[ExceptHandler],
-        finally_body: &[Stmt],
-        span: Span,
-        functions: &HashMap<String, u16>,
-    ) -> Result<(), Diagnostic> {
-        let handler_jump = self.emit_jump(Op::PushHandler(0), span);
-        self.compile_body(body, functions)?;
-        self.chunk.emit(Op::PopHandler, span);
-        let success_jump = self.emit_jump(Op::Jump(0), span);
-        self.patch_jump(handler_jump);
-
-        if handlers.is_empty() {
-            self.compile_body(finally_body, functions)?;
-            self.chunk.emit(Op::Raise, span);
-            self.patch_jump(success_jump);
-            self.compile_body(finally_body, functions)?;
+            self.expr_to(value, reg)?;
+            self.scope().assigned.insert(name.to_string());
             return Ok(());
         }
+        let reg = self.expr(value)?;
+        self.store_name(name, reg, Some(value.span), span);
+        Ok(())
+    }
 
-        let mut matched_jumps = Vec::new();
-        for handler in handlers {
-            let skip = if let Some(type_name) = &handler.type_name {
-                self.chunk.emit(Op::Dup, handler.span);
-                let name_index = self.chunk.add_name(type_name);
-                self.chunk.emit(Op::LoadGlobal(name_index), handler.span);
-                self.chunk.emit(Op::MatchExcept, handler.span);
-                Some(self.emit_jump(Op::PopJumpIfFalse(0), handler.span))
-            } else {
-                Option::None
-            };
-            if let Some(alias) = &handler.alias {
-                self.store_name(alias, handler.span);
-                self.remember_binding(alias, Type::Any, false);
-            } else {
-                self.chunk.emit(Op::Pop, handler.span);
+    fn unpack(&mut self, targets: &'a [Expr], value: &'a Expr, span: Span) -> Result<()> {
+        if let [target] = targets
+            && let ExprKind::Tuple(names) = &target.kind
+            && let ExprKind::Tuple(values) = &value.kind
+            && names.len() == values.len()
+        {
+            let mut regs = Vec::new();
+            for value in values {
+                let reg = self.alloc();
+                self.expr_to(value, reg)?;
+                regs.push(reg);
             }
-            self.compile_body(&handler.body, functions)?;
-            matched_jumps.push(self.emit_jump(Op::Jump(0), handler.span));
-            if let Some(skip) = skip {
-                self.patch_jump(skip);
+            for (target, reg) in names.iter().zip(regs) {
+                self.assign_target(target, reg, None, span)?;
             }
+            return Ok(());
         }
-        let unmatched_jump = if finally_body.is_empty() {
-            self.chunk.emit(Op::Raise, span);
-            Option::None
-        } else {
-            Some(self.emit_jump(Op::Jump(0), span))
-        };
-
-        self.patch_jump(success_jump);
-        for jump in matched_jumps {
-            self.patch_jump(jump);
-        }
-        if !finally_body.is_empty() {
-            self.compile_body(finally_body, functions)?;
-        }
-        if let Some(unmatched_jump) = unmatched_jump {
-            let end_jump = self.emit_jump(Op::Jump(0), span);
-            self.patch_jump(unmatched_jump);
-            self.compile_body(finally_body, functions)?;
-            self.chunk.emit(Op::Raise, span);
-            self.patch_jump(end_jump);
+        // A temporary keeps the value when one target is also part of the expression.
+        let reg = self.alloc();
+        self.expr_to(value, reg)?;
+        for target in targets {
+            self.assign_target(target, reg, Some(value.span), span)?;
         }
         Ok(())
     }
 
-    fn store_name(&mut self, name: &str, span: Span) {
-        if self.is_function {
-            let slot = self
-                .locals
-                .get(name)
-                .copied()
-                .unwrap_or_else(|| self.add_local(name));
-            self.chunk.emit(Op::StoreLocal(slot), span);
-            return;
-        }
-        let index = self.chunk.add_name(name);
-        self.chunk.emit(Op::StoreGlobal(index), span);
-    }
-
-    fn assign_type(&self, name: &str, annotation: Option<&rsl_ast::TypeExpr>) -> Type {
-        if let Some(annotation) = annotation {
-            return Type::from_name(&annotation.name)
-                .or_else(|| {
-                    self.typed
-                        .classes
-                        .contains(&annotation.name)
-                        .then(|| Type::Class(annotation.name.clone()))
-                })
-                .unwrap_or(Type::Any);
-        }
-        if self.is_function
-            && let Some(ty) = self.local_types.get(name)
-        {
-            return ty.clone();
-        }
-        self.typed
-            .globals
-            .get(name)
-            .filter(|binding| binding.annotated)
-            .map_or(Type::Any, |binding| binding.ty.clone())
-    }
-
-    fn remember_binding(&mut self, name: &str, ty: Type, annotated: bool) {
-        if self.is_function {
-            let stored = if annotated
-                || self
-                    .local_types
-                    .get(name)
-                    .is_some_and(|current| !current.is_any())
-            {
-                ty
-            } else {
-                Type::Any
-            };
-            self.local_types.insert(name.to_string(), stored);
-        }
-    }
-
-    fn emit_cast_if_needed(&mut self, value_span: Span, expected: &Type, span: Span) {
-        let actual = self.typed.expr_type(value_span);
-        if matches!(flow(expected, &actual), Flow::Cast)
-            && let Some(tag) = type_to_tag(expected)
-        {
-            self.chunk.emit(Op::Cast(tag), span);
-        }
-    }
-
-    fn emit_return_cast(&mut self, span: Span, actual: &Type) {
-        if matches!(flow(&self.return_type, actual), Flow::Cast)
-            && let Some(tag) = type_to_tag(&self.return_type)
-        {
-            self.chunk.emit(Op::Cast(tag), span);
-        }
-    }
-
-    fn add_local(&mut self, name: &str) -> u16 {
-        let slot = u16::try_from(self.chunk.locals.len()).unwrap_or(u16::MAX);
-        self.chunk.locals.push(name.to_string());
-        self.locals.insert(name.to_string(), slot);
-        slot
-    }
-
-    fn emit_jump(&mut self, op: Op, span: Span) -> usize {
-        let index = self.chunk.code.len();
-        self.chunk.emit(op, span);
-        index
-    }
-
-    fn patch_jump(&mut self, index: usize) {
-        let offset = self.chunk.code.len().saturating_sub(index + 1);
-        let offset = u16::try_from(offset).unwrap_or(u16::MAX);
-        if let Some(instr) = self.chunk.code.get_mut(index) {
-            instr.op = match instr.op {
-                Op::Jump(_) => Op::Jump(offset),
-                Op::JumpIfFalse(_) => Op::JumpIfFalse(offset),
-                Op::JumpIfTrue(_) => Op::JumpIfTrue(offset),
-                Op::PopJumpIfFalse(_) => Op::PopJumpIfFalse(offset),
-                Op::ForIter(_) => Op::ForIter(offset),
-                Op::PushHandler(_) => Op::PushHandler(offset),
-                ref other => other.clone(),
-            };
-        }
-    }
-
-    fn emit_loop(&mut self, target: usize, span: Span) {
-        let target = u16::try_from(target).unwrap_or(u16::MAX);
-        self.chunk.emit(Op::Loop(target), span);
-    }
-}
-
-fn peephole(chunk: &mut Chunk) {
-    let old = chunk.code.clone();
-    let mut fused = Vec::with_capacity(old.len());
-    let mut origins = Vec::with_capacity(old.len());
-    let mut map = vec![0usize; old.len() + 1];
-    let mut index = 0;
-    while index < old.len() {
-        let fused_ip = fused.len();
-        map[index] = fused_ip;
-        if let Some((op, consumed)) = fuse_at(chunk, &old, index) {
-            fused.push(rsl_bytecode::Instr {
-                op,
-                span: old[index].span,
-            });
-            origins.push(index);
-            for skip in 1..consumed {
-                map[index + skip] = fused_ip;
+    fn assign_target(
+        &mut self,
+        target: &'a Expr,
+        src: Reg,
+        value: Option<Span>,
+        span: Span,
+    ) -> Result<()> {
+        match &target.kind {
+            ExprKind::Name(name) => self.store_name(name, src, value, span),
+            ExprKind::Attr { target, name } => {
+                let target = self.expr(target)?;
+                let name = self.scope().name(name);
+                self.emit(Op::SetAttr(target, name, src), span);
             }
-            index += consumed;
+            ExprKind::Index { target, index } => {
+                let target = self.expr(target)?;
+                let index = self.expr(index)?;
+                self.emit(Op::SetIndex(target, index, src), span);
+            }
+            ExprKind::Tuple(items) | ExprKind::List(items) => {
+                let start = self.alloc();
+                for _ in 1..items.len() {
+                    self.alloc();
+                }
+                let count = self.scope().index(items.len());
+                self.emit(Op::Unpack(src, start, count), span);
+                for (offset, item) in (start..).zip(items) {
+                    self.assign_target(item, offset, None, span)?;
+                }
+            }
+            _ => return Err(error("invalid assignment target", target.span)),
+        }
+        Ok(())
+    }
+
+    fn aug_assign(
+        &mut self,
+        target: &'a Expr,
+        op: BinaryOp,
+        value: &'a Expr,
+        span: Span,
+    ) -> Result<()> {
+        match &target.kind {
+            ExprKind::Name(name) => {
+                let declared = self.declared(name);
+                let proven = declared.as_ref().is_none_or(|ty| {
+                    matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul)
+                        && matches!(ty, Type::Int | Type::Float)
+                        && !self.typed.needs_cast(ty, value.span)
+                });
+                if let Place::Register(reg) = self.resolve(name)
+                    && proven
+                {
+                    self.check_assigned(name, reg, target.span);
+                    return self.aug_op(op, reg, value, span);
+                }
+                let reg = self.alloc();
+                self.load_name(name, reg, target.span);
+                self.aug_op(op, reg, value, span)?;
+                let checked = declared.filter(|_| proven).map(|_| value.span);
+                self.store_name(name, reg, checked, span);
+            }
+            ExprKind::Attr { target, name } => {
+                let target = self.expr(target)?;
+                let name = self.scope().name(name);
+                let reg = self.alloc();
+                self.emit(Op::GetAttr(reg, target, name), span);
+                self.aug_op(op, reg, value, span)?;
+                self.emit(Op::SetAttr(target, name, reg), span);
+            }
+            ExprKind::Index { target, index } => {
+                let target = self.expr(target)?;
+                let index = self.expr(index)?;
+                let reg = self.alloc();
+                self.emit(Op::Index(reg, target, index), span);
+                self.aug_op(op, reg, value, span)?;
+                self.emit(Op::SetIndex(target, index, reg), span);
+            }
+            _ => return Err(error("invalid assignment target", target.span)),
+        }
+        Ok(())
+    }
+
+    fn aug_op(&mut self, op: BinaryOp, reg: Reg, value: &'a Expr, span: Span) -> Result<()> {
+        if op == BinaryOp::Add && small_int(value).is_none() {
+            let value = self.expr(value)?;
+            self.emit(Op::AddAssign(reg, value), span);
+            return Ok(());
+        }
+        self.binary(reg, reg, op, value, span)
+    }
+
+    fn return_stmt(&mut self, value: Option<&'a Expr>, span: Span) -> Result<()> {
+        if self.scope().is_module {
+            return Err(error("`return` outside function", span));
+        }
+        let return_type = self.scope().return_type.clone();
+        let checked = value.map_or_else(
+            || !matches!(return_type, Type::Any | Type::None),
+            |value| self.typed.needs_cast(&return_type, value.span),
+        );
+        let blocks = self
+            .scope()
+            .blocks
+            .iter()
+            .any(|block| !matches!(block, Block::Loop { .. }));
+        let Some(value) = value else {
+            if checked {
+                return self.return_none(&return_type, span);
+            }
+            self.unwind(0, span)?;
+            self.emit(Op::ReturnNone, span);
+            return Ok(());
+        };
+        let mut reg = self.expr(value)?;
+        if checked || blocks {
+            // Cleanup code may change the variable that holds the result.
+            let copy = self.alloc();
+            self.emit(Op::Move(copy, reg), span);
+            reg = copy;
+        }
+        if checked {
+            self.cast(reg, &return_type, span);
+        }
+        self.unwind(0, span)?;
+        self.emit(Op::Return(reg), span);
+        Ok(())
+    }
+
+    /// Returns `None` from a function whose annotation may forbid it.
+    fn return_none(&mut self, return_type: &Type, span: Span) -> Result<()> {
+        let reg = self.alloc();
+        self.load_constant(reg, Constant::None, span);
+        self.cast(reg, return_type, span);
+        self.unwind(0, span)?;
+        self.emit(Op::Return(reg), span);
+        Ok(())
+    }
+
+    /// Emits the cleanup of every block above `depth`, innermost first.
+    fn unwind(&mut self, depth: usize, span: Span) -> Result<()> {
+        let saved = self.scope().blocks.clone();
+        while self.scope().blocks.len() > depth {
+            match self.scope().blocks.pop() {
+                Some(Block::Handler) => {
+                    self.emit(Op::PopHandler, span);
+                }
+                Some(Block::Finally(body)) => {
+                    let assigned = self.scope().assigned.clone();
+                    self.body(body)?;
+                    self.scope().assigned = assigned;
+                }
+                Some(Block::With(manager)) => self.call_exit(manager, None, span),
+                Some(Block::Loop { .. }) | None => {}
+            }
+        }
+        self.scope().blocks = saved;
+        Ok(())
+    }
+
+    fn leave_loop(&mut self, is_break: bool, span: Span) -> Result<()> {
+        let position = self
+            .scope()
+            .blocks
+            .iter()
+            .rposition(|block| matches!(block, Block::Loop { .. }));
+        let Some(position) = position else {
+            let word = if is_break { "break" } else { "continue" };
+            return Err(Diagnostic::error(
+                ErrorCode::UnexpectedToken,
+                format!("`{word}` outside loop"),
+                span,
+            ));
+        };
+        self.unwind(position + 1, span)?;
+        let jump = self.emit(Op::Jump(0), span);
+        let scope = self.scope();
+        let mut target = None;
+        if let Block::Loop { start, breaks } = &mut scope.blocks[position] {
+            if is_break {
+                breaks.push(jump);
+            } else {
+                target = Some(*start);
+            }
+        }
+        if let Some(start) = target {
+            scope.patch_to(&[jump], start);
+        }
+        Ok(())
+    }
+
+    fn if_stmt(
+        &mut self,
+        condition: &'a Expr,
+        then_body: &'a [Stmt],
+        elifs: &'a [(Expr, Vec<Stmt>)],
+        else_body: &'a [Stmt],
+        span: Span,
+    ) -> Result<()> {
+        let mut ends = Vec::new();
+        let mut outcomes = Vec::new();
+        let arms = std::iter::once((condition, then_body)).chain(
+            elifs
+                .iter()
+                .map(|(condition, body)| (condition, body.as_slice())),
+        );
+        let count = 1 + elifs.len();
+        for (index, (condition, body)) in arms.enumerate() {
+            let skip = self.jump_if(condition, false)?;
+            let outcome = self.branch(body)?;
+            let last = index + 1 == count && else_body.is_empty();
+            if outcome.is_some() && !last {
+                ends.push(self.emit(Op::Jump(0), span));
+            }
+            outcomes.push(outcome);
+            self.scope().patch(&skip);
+        }
+        outcomes.push(self.branch(else_body)?);
+        self.scope().patch(&ends);
+        self.merge(outcomes);
+        Ok(())
+    }
+
+    fn loop_body(&mut self, start: usize, body: &'a [Stmt], span: Span) -> Result<()> {
+        self.scope().blocks.push(Block::Loop {
+            start,
+            breaks: Vec::new(),
+        });
+        self.branch(body)?;
+        let back = self.emit(Op::Jump(0), span);
+        self.scope().patch_to(&[back], start);
+        Ok(())
+    }
+
+    fn end_loop(&mut self) {
+        if let Some(Block::Loop { breaks, .. }) = self.scope().blocks.pop() {
+            self.scope().patch(&breaks);
+        }
+    }
+
+    fn for_stmt(
+        &mut self,
+        target: &'a Expr,
+        iter: &'a Expr,
+        body: &'a [Stmt],
+        span: Span,
+    ) -> Result<()> {
+        let iterator = self.alloc();
+        let source = self.expr(iter)?;
+        self.emit(Op::GetIter(iterator, source), iter.span);
+        let before = self.scope().assigned.clone();
+        let start = self.scope().here();
+        let exit = self.next_item(iterator, target, span)?;
+        self.loop_body(start, body, span)?;
+        self.scope().patch(&[exit]);
+        self.scope().assigned = before;
+        self.end_loop();
+        Ok(())
+    }
+
+    /// Emits one iteration step and returns the jump taken when the iterator is finished.
+    fn next_item(&mut self, iterator: Reg, target: &'a Expr, span: Span) -> Result<usize> {
+        if let ExprKind::Name(name) = &target.kind
+            && let Place::Register(reg) = self.resolve(name)
+            && self.declared(name).is_none()
+        {
+            self.emit(Op::ForIter(iterator, reg), span);
+            let exit = self.emit(Op::Jump(0), span);
+            self.scope().assigned.insert(name.clone());
+            return Ok(exit);
+        }
+        let item = self.alloc();
+        self.emit(Op::ForIter(iterator, item), span);
+        let exit = self.emit(Op::Jump(0), span);
+        self.assign_target(target, item, None, span)?;
+        Ok(exit)
+    }
+
+    fn try_stmt(
+        &mut self,
+        body: &'a [Stmt],
+        handlers: &'a [ExceptHandler],
+        else_body: &'a [Stmt],
+        finally_body: &'a [Stmt],
+        span: Span,
+    ) -> Result<()> {
+        if finally_body.is_empty() {
+            return self.try_except(body, handlers, else_body, span);
+        }
+        let exception = self.alloc();
+        let before = self.scope().assigned.clone();
+        let handler = self.emit(Op::PushHandler(exception, 0), span);
+        self.scope().blocks.push(Block::Finally(finally_body));
+        self.scope().blocks.push(Block::Handler);
+        if handlers.is_empty() {
+            self.body(body)?;
         } else {
-            fused.push(old[index].clone());
-            origins.push(index);
-            index += 1;
+            self.try_except(body, handlers, else_body, span)?;
         }
+        self.scope().blocks.pop();
+        self.scope().blocks.pop();
+        self.emit(Op::PopHandler, span);
+        let after = std::mem::replace(&mut self.scope().assigned, before);
+        let end = {
+            let raised = std::mem::replace(&mut self.scope().assigned, after);
+            self.body(finally_body)?;
+            let end = self.emit(Op::Jump(0), span);
+            let done = std::mem::replace(&mut self.scope().assigned, raised);
+            self.scope().patch(&[handler]);
+            self.scope().handled.push(exception);
+            self.body(finally_body)?;
+            self.scope().handled.pop();
+            self.emit(Op::Reraise(exception), span);
+            self.scope().assigned = done;
+            end
+        };
+        self.scope().patch(&[end]);
+        Ok(())
     }
-    map[old.len()] = fused.len();
-    for (new_ip, instr) in fused.iter_mut().enumerate() {
-        instr.op = remap_jump(&instr.op, new_ip, origins[new_ip], &map);
-    }
-    chunk.code = fused;
-}
 
-fn fuse_at(chunk: &Chunk, code: &[rsl_bytecode::Instr], index: usize) -> Option<(Op, usize)> {
-    let op = |offset: usize| code.get(index + offset).map(|instr| &instr.op);
-    match (op(0), op(1), op(2), op(3)) {
-        (
-            Some(Op::LoadLocal(left)),
-            Some(Op::LoadLocal(right)),
-            Some(Op::Add),
-            Some(Op::StoreLocal(dst)),
-        ) => Some((Op::AddLocalLocalStore(*dst, *left, *right), 4)),
-        (
-            Some(Op::LoadLocal(src)),
-            Some(Op::Constant(constant)),
-            Some(Op::Add),
-            Some(Op::StoreLocal(dst)),
-        ) if matches!(
-            chunk.constants.get(*constant as usize),
-            Some(Constant::Int(_))
-        ) =>
+    fn try_except(
+        &mut self,
+        body: &'a [Stmt],
+        handlers: &'a [ExceptHandler],
+        else_body: &'a [Stmt],
+        span: Span,
+    ) -> Result<()> {
+        let exception = self.alloc();
+        let handler = self.emit(Op::PushHandler(exception, 0), span);
+        let before = self.scope().assigned.clone();
+        self.scope().blocks.push(Block::Handler);
+        self.body(body)?;
+        self.scope().blocks.pop();
+        self.emit(Op::PopHandler, span);
+        let mut outcomes = vec![self.branch(else_body)?];
+        if body
+            .last()
+            .is_some_and(|stmt| matches!(stmt.kind, StmtKind::Return(_) | StmtKind::Raise(_)))
         {
-            Some((Op::AddLocalConstStore(*dst, *src, *constant), 4))
+            outcomes.clear();
         }
-        (Some(Op::LoadLocal(slot)), Some(Op::Constant(constant)), Some(Op::Lt), _)
-            if matches!(
-                chunk.constants.get(*constant as usize),
-                Some(Constant::Int(_))
-            ) =>
-        {
-            Some((Op::LtLocalConst(*slot, *constant), 3))
+        let mut ends = vec![self.emit(Op::Jump(0), span)];
+        self.scope().assigned = before;
+        self.scope().patch(&[handler]);
+        self.scope().handled.push(exception);
+        let mut catches_all = false;
+        for handler in handlers {
+            let mark = self.scope().next;
+            let mut skip = Vec::new();
+            if let Some(kind) = &handler.kind {
+                let expected = self.expr(kind)?;
+                let matched = self.alloc();
+                self.emit(
+                    Op::MatchException(matched, exception, expected),
+                    handler.span,
+                );
+                skip.push(self.emit(Op::JumpIfFalse(matched, 0), handler.span));
+            } else {
+                catches_all = true;
+            }
+            let outer = self.scope().assigned.clone();
+            if let Some(alias) = &handler.alias {
+                self.store_name(alias, exception, None, handler.span);
+            }
+            let outcome = self.branch(&handler.body)?;
+            self.scope().assigned = outer;
+            outcomes.push(outcome);
+            ends.push(self.emit(Op::Jump(0), handler.span));
+            self.scope().patch(&skip);
+            self.scope().next = mark;
+            if catches_all {
+                break;
+            }
         }
-        (Some(Op::LoadLocal(slot)), Some(Op::Constant(constant)), Some(Op::LtEq), _)
-            if matches!(
-                chunk.constants.get(*constant as usize),
-                Some(Constant::Int(_))
-            ) =>
-        {
-            Some((Op::LeLocalConst(*slot, *constant), 3))
+        if !catches_all {
+            self.emit(Op::Reraise(exception), span);
         }
-        (Some(Op::LoadLocal(slot)), Some(Op::Constant(constant)), Some(Op::Sub), _)
-            if matches!(
-                chunk.constants.get(*constant as usize),
-                Some(Constant::Int(_))
-            ) =>
-        {
-            Some((Op::SubLocalConst(*slot, *constant), 3))
+        self.scope().handled.pop();
+        self.scope().patch(&ends);
+        self.merge(outcomes);
+        Ok(())
+    }
+
+    fn with_stmt(
+        &mut self,
+        items: &'a [(Expr, Option<Expr>)],
+        body: &'a [Stmt],
+        span: Span,
+    ) -> Result<()> {
+        let Some(((manager, target), rest)) = items.split_first() else {
+            return self.body(body);
+        };
+        let reg = self.alloc();
+        self.expr_to(manager, reg)?;
+        let entered = self.alloc();
+        self.emit(Op::Move(entered, reg), span);
+        let enter = self.scope().name("__enter__");
+        self.emit(Op::CallMethod(entered, enter, 0), manager.span);
+        let exception = self.alloc();
+        let handler = self.emit(Op::PushHandler(exception, 0), span);
+        self.scope().blocks.push(Block::With(reg));
+        self.scope().blocks.push(Block::Handler);
+        let before = self.scope().assigned.clone();
+        if let Some(target) = target {
+            self.assign_target(target, entered, None, span)?;
         }
-        (
-            Some(Op::Constant(constant)),
-            Some(Op::LoadLocal(left)),
-            Some(Op::LoadLocal(right)),
-            Some(Op::Call(2)),
-        ) if matches!(
-            chunk.constants.get(*constant as usize),
-            Some(Constant::Function(_))
-        ) && matches!(op(4), Some(Op::StoreLocal(_))) =>
-        {
-            let Some(Op::StoreLocal(dst)) = op(4) else {
-                return Option::None;
+        self.with_stmt(rest, body, span)?;
+        self.scope().assigned = before;
+        self.scope().blocks.pop();
+        self.scope().blocks.pop();
+        self.emit(Op::PopHandler, span);
+        self.call_exit(reg, None, span);
+        let end = self.emit(Op::Jump(0), span);
+        self.scope().patch(&[handler]);
+        let mark = self.scope().next;
+        self.call_exit(reg, Some(exception), span);
+        // `call_exit` leaves its result in the first free register.
+        let suppressed = self.emit(Op::JumpIfTrue(mark, 0), span);
+        self.emit(Op::Reraise(exception), span);
+        self.scope().patch(&[end, suppressed]);
+        Ok(())
+    }
+
+    /// Calls `manager.__exit__`; the result lands in the first free register.
+    fn call_exit(&mut self, manager: Reg, exception: Option<Reg>, span: Span) {
+        let mark = self.scope().next;
+        let base = self.alloc();
+        self.emit(Op::Move(base, manager), span);
+        for index in 0..3 {
+            let arg = self.alloc();
+            match exception {
+                Some(exception) if index == 0 => {
+                    let name = self.scope().name("__class__");
+                    self.emit(Op::GetAttr(arg, exception, name), span);
+                }
+                Some(exception) if index == 1 => {
+                    self.emit(Op::Move(arg, exception), span);
+                }
+                _ => self.load_constant(arg, Constant::None, span),
+            }
+        }
+        let exit = self.scope().name("__exit__");
+        self.emit(Op::CallMethod(base, exit, 3), span);
+        self.scope().next = mark;
+    }
+
+    // Functions and classes --------------------------------------------------------------------
+
+    /// Compiles a function and its decorators, and returns the register of the result.
+    fn function(&mut self, function: &'a FunctionDef) -> Result<Reg> {
+        let mut decorators = Vec::new();
+        for decorator in &function.decorators {
+            let reg = self.alloc();
+            self.expr_to(decorator, reg)?;
+            decorators.push((reg, decorator.span));
+        }
+        let return_type = function
+            .return_type
+            .as_ref()
+            .and_then(|ty| self.typed.env.resolve(&ty.name))
+            .unwrap_or(Type::Any);
+        let mut scope = Scope::new(&function.name, self.source, false);
+        let found = bindings(&function.body);
+        scope.globals = found.globals;
+        scope.nonlocals = found.nonlocals;
+        scope.captured = captured(&function.body);
+        scope.return_type = return_type.clone();
+        scope.chunk.is_async = function.is_async;
+        for (name, annotation) in declared_types(&function.body) {
+            if let Some(ty) = self.typed.env.resolve(&annotation.name) {
+                scope.declared.insert(name, ty);
+            }
+        }
+        let reg = self.closure(
+            &function.params,
+            scope,
+            found.locals,
+            function.span,
+            |this| {
+                this.body(&function.body)?;
+                if function
+                    .body
+                    .last()
+                    .is_some_and(|stmt| matches!(stmt.kind, StmtKind::Return(_)))
+                {
+                    return Ok(());
+                }
+                if matches!(return_type, Type::Any | Type::None) {
+                    this.emit(Op::ReturnNone, function.span);
+                    return Ok(());
+                }
+                this.return_none(&return_type, function.span)
+            },
+        )?;
+        let mut result = reg;
+        for (decorator, span) in decorators.into_iter().rev() {
+            // The decorated value already sits right after its decorator.
+            if result != decorator + 1 {
+                self.emit(Op::Move(decorator + 1, result), span);
+            }
+            self.emit(Op::Call(decorator, 1), span);
+            result = decorator;
+        }
+        Ok(result)
+    }
+
+    /// Compiles a nested function body and emits the instruction that creates the closure.
+    fn closure(
+        &mut self,
+        params: &'a [Param],
+        mut scope: Scope<'a>,
+        locals: Vec<String>,
+        span: Span,
+        body: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<Reg> {
+        let result = self.alloc();
+        let first_default = self.scope().next;
+        let mut defaults = 0;
+        for param in params {
+            let default = if let Some(default) = &param.default {
+                let reg = self.alloc();
+                self.expr_to(default, reg)?;
+                defaults += 1;
+                Some(defaults - 1)
+            } else {
+                None
             };
-            Some((Op::CallInt2Store(*dst, *constant, *left, *right), 5))
+            let ty = param
+                .annotation
+                .as_ref()
+                .and_then(|ty| self.typed.env.resolve(&ty.name))
+                .unwrap_or(Type::Any);
+            if !ty.is_any() && matches!(param.kind, ParamKind::Normal | ParamKind::KeywordOnly) {
+                scope.declared.insert(param.name.clone(), ty.clone());
+            }
+            scope.chunk.params.push(ParamInfo {
+                name: param.name.clone(),
+                kind: param.kind,
+                ty,
+                default,
+            });
         }
-        _ => Option::None,
-    }
-}
-
-fn remap_jump(op: &Op, new_ip: usize, old_ip: usize, map: &[usize]) -> Op {
-    let rel = |offset: u16| {
-        let old_target = old_ip + 1 + offset as usize;
-        let new_target = map.get(old_target).copied().unwrap_or(old_target);
-        u16::try_from(new_target.saturating_sub(new_ip + 1)).unwrap_or(u16::MAX)
-    };
-    match op {
-        Op::Jump(offset) => Op::Jump(rel(*offset)),
-        Op::JumpIfFalse(offset) => Op::JumpIfFalse(rel(*offset)),
-        Op::JumpIfTrue(offset) => Op::JumpIfTrue(rel(*offset)),
-        Op::PopJumpIfFalse(offset) => Op::PopJumpIfFalse(rel(*offset)),
-        Op::ForIter(offset) => Op::ForIter(rel(*offset)),
-        Op::PushHandler(offset) => Op::PushHandler(rel(*offset)),
-        Op::Loop(target) => {
-            let new_target = map
-                .get(*target as usize)
-                .copied()
-                .unwrap_or(*target as usize);
-            Op::Loop(u16::try_from(new_target).unwrap_or(u16::MAX))
+        let mut cells = Vec::new();
+        for name in params.iter().map(|param| param.name.clone()) {
+            let reg = scope.alloc();
+            scope.assigned.insert(name.clone());
+            if scope.captured.contains(&name) {
+                cells.push(reg);
+                scope.places.insert(name, Place::Cell(reg));
+            } else {
+                scope.places.insert(name, Place::Register(reg));
+            }
         }
-        other => other.clone(),
+        for name in locals {
+            if scope.places.contains_key(&name) {
+                continue;
+            }
+            let reg = scope.alloc();
+            let place = if scope.captured.contains(&name) {
+                cells.push(reg);
+                Place::Cell(reg)
+            } else {
+                Place::Register(reg)
+            };
+            scope.places.insert(name, place);
+        }
+        scope.chunk.locals = scope.next;
+        for reg in cells {
+            scope.emit(Op::NewCell(reg), span);
+        }
+        self.scopes.push(scope);
+        body(self)?;
+        let chunk = self.finish_scope(span)?;
+        let parent = self.scope();
+        let index = parent.index(parent.chunk.functions.len());
+        parent.chunk.functions.push(Arc::new(chunk));
+        parent.emit(Op::MakeFunction(result, index, first_default), span);
+        parent.next = first_default;
+        Ok(result)
+    }
+
+    fn class(&mut self, class: &'a ClassDef) -> Result<Reg> {
+        let mut decorators = Vec::new();
+        for decorator in &class.decorators {
+            let reg = self.alloc();
+            self.expr_to(decorator, reg)?;
+            decorators.push((reg, decorator.span));
+        }
+        let reg = self.alloc();
+        let first_base = self.scope().next;
+        for base in &class.bases {
+            let reg = self.alloc();
+            self.expr_to(base, reg)?;
+        }
+        let name = self.scope().name(&class.name);
+        let count = self.scope().index(class.bases.len());
+        self.emit(Op::MakeClass(reg, name, first_base), class.span);
+        self.emit(Op::Arity(count), class.span);
+        self.scope().next = first_base;
+        self.scope().overlays.push(Overlay {
+            names: HashMap::new(),
+            is_class: true,
+        });
+        for stmt in &class.body {
+            let (name, value) = match &stmt.kind {
+                StmtKind::Pass => continue,
+                StmtKind::Expr(expr) if matches!(expr.kind, ExprKind::String(_)) => continue,
+                StmtKind::Function(function) => (&function.name, self.function(function)?),
+                StmtKind::Class(inner) => (&inner.name, self.class(inner)?),
+                StmtKind::Assign {
+                    name,
+                    annotation,
+                    value,
+                }
+                | StmtKind::Const {
+                    name,
+                    annotation,
+                    value,
+                } => {
+                    let reg = self.alloc();
+                    self.expr_to(value, reg)?;
+                    if let Some(ty) = annotation
+                        .as_ref()
+                        .and_then(|ty| self.typed.env.resolve(&ty.name))
+                        && self.typed.needs_cast(&ty, value.span)
+                    {
+                        self.cast(reg, &ty, stmt.span);
+                    }
+                    (name, reg)
+                }
+                _ => {
+                    return Err(error(
+                        "a class body may contain only methods and assignments",
+                        stmt.span,
+                    ));
+                }
+            };
+            let index = self.scope().name(name);
+            self.emit(Op::SetMember(reg, index, value), stmt.span);
+            self.scope().next = self.scope().next.max(value + 1);
+            if let Some(overlay) = self.scope().overlays.last_mut() {
+                overlay.names.insert(name.clone(), Place::Register(value));
+            }
+        }
+        self.scope().overlays.pop();
+        let mut result = reg;
+        for (decorator, span) in decorators.into_iter().rev() {
+            if result != decorator + 1 {
+                self.emit(Op::Move(decorator + 1, result), span);
+            }
+            self.emit(Op::Call(decorator, 1), span);
+            result = decorator;
+        }
+        Ok(result)
+    }
+
+    // Conditions -------------------------------------------------------------------------------
+
+    /// Emits a jump taken when the truth of `expr` equals `when`; otherwise falls through.
+    fn jump_if(&mut self, expr: &'a Expr, when: bool) -> Result<Vec<usize>> {
+        let mark = self.scope().next;
+        let jumps = self.jump_if_inner(expr, when)?;
+        self.scope().next = mark;
+        Ok(jumps)
+    }
+
+    fn jump_if_inner(&mut self, expr: &'a Expr, when: bool) -> Result<Vec<usize>> {
+        match &expr.kind {
+            ExprKind::Unary {
+                op: UnaryOp::Not,
+                expr,
+            } => return self.jump_if(expr, !when),
+            ExprKind::Logical { left, op, right } => {
+                // `and` is decided by the first false operand, `or` by the first true one.
+                let decisive = *op == LogicalOp::Or;
+                let mut first = self.jump_if(left, decisive)?;
+                let assigned = self.scope().assigned.clone();
+                let second = self.jump_if(right, when)?;
+                self.scope().assigned = assigned;
+                if decisive == when {
+                    first.extend(second);
+                    return Ok(first);
+                }
+                self.scope().patch(&first);
+                return Ok(second);
+            }
+            ExprKind::Binary { left, op, right } => {
+                if let Some(test) = self.comparison(left, *op, right)? {
+                    self.emit(test, expr.span);
+                    let failed = self.emit(Op::Jump(0), expr.span);
+                    if !when {
+                        return Ok(vec![failed]);
+                    }
+                    let passed = self.emit(Op::Jump(0), expr.span);
+                    self.scope().patch(&[failed]);
+                    return Ok(vec![passed]);
+                }
+            }
+            _ => {}
+        }
+        let reg = self.expr(expr)?;
+        let jump = if when {
+            Op::JumpIfTrue(reg, 0)
+        } else {
+            Op::JumpIfFalse(reg, 0)
+        };
+        Ok(vec![self.emit(jump, expr.span)])
+    }
+
+    /// Compiles the operands of a fused comparison.
+    fn comparison(&mut self, left: &'a Expr, op: BinaryOp, right: &'a Expr) -> Result<Option<Op>> {
+        if !matches!(
+            op,
+            BinaryOp::Lt
+                | BinaryOp::LtEq
+                | BinaryOp::Gt
+                | BinaryOp::GtEq
+                | BinaryOp::Eq
+                | BinaryOp::NotEq
+        ) {
+            return Ok(None);
+        }
+        let left = self.expr(left)?;
+        if let Some(value) = small_int(right) {
+            return Ok(Some(match op {
+                BinaryOp::Lt => Op::IfLtInt(left, value),
+                BinaryOp::LtEq => Op::IfLeInt(left, value),
+                BinaryOp::Gt => Op::IfGtInt(left, value),
+                BinaryOp::GtEq => Op::IfGeInt(left, value),
+                BinaryOp::Eq => Op::IfEqInt(left, value),
+                _ => Op::IfNeInt(left, value),
+            }));
+        }
+        let right = self.expr(right)?;
+        Ok(Some(match op {
+            BinaryOp::Lt => Op::IfLt(left, right),
+            BinaryOp::LtEq => Op::IfLe(left, right),
+            BinaryOp::Gt => Op::IfLt(right, left),
+            BinaryOp::GtEq => Op::IfLe(right, left),
+            BinaryOp::Eq => Op::IfEq(left, right),
+            _ => Op::IfNe(left, right),
+        }))
+    }
+
+    // Expressions ------------------------------------------------------------------------------
+
+    /// Compiles an expression into a variable register or a new temporary.
+    ///
+    /// Nothing inside an expression rebinds a register variable, so operands need no copy.
+    fn expr(&mut self, expr: &'a Expr) -> Result<Reg> {
+        if let ExprKind::Name(name) = &expr.kind
+            && let Place::Register(reg) = self.resolve(name)
+        {
+            self.check_assigned(name, reg, expr.span);
+            return Ok(reg);
+        }
+        let reg = self.alloc();
+        self.expr_to(expr, reg)?;
+        Ok(reg)
+    }
+
+    fn load_constant(&mut self, dst: Reg, constant: Constant, span: Span) {
+        let index = self.scope().constant(constant);
+        self.emit(Op::LoadConst(dst, index), span);
+    }
+
+    /// Compiles an expression so that its value ends in `dst`.
+    fn expr_to(&mut self, expr: &'a Expr, dst: Reg) -> Result<()> {
+        let mark = self.scope().next;
+        self.expr_into(expr, dst)?;
+        self.scope().next = mark;
+        Ok(())
+    }
+
+    fn expr_into(&mut self, expr: &'a Expr, dst: Reg) -> Result<()> {
+        let span = expr.span;
+        match &expr.kind {
+            ExprKind::Int(value) => {
+                if let Ok(value) = i32::try_from(*value) {
+                    self.emit(Op::LoadInt(dst, value), span);
+                } else {
+                    self.load_constant(dst, Constant::Int(*value), span);
+                }
+            }
+            ExprKind::BigInt(value) => {
+                self.load_constant(dst, Constant::BigInt(value.clone()), span);
+            }
+            ExprKind::Float(value) => self.load_constant(dst, Constant::Float(*value), span),
+            ExprKind::String(value) => {
+                self.load_constant(dst, Constant::String(value.clone()), span);
+            }
+            ExprKind::Bool(value) => self.load_constant(dst, Constant::Bool(*value), span),
+            ExprKind::None => self.load_constant(dst, Constant::None, span),
+            ExprKind::Name(name) => self.load_name(name, dst, span),
+            ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Set(items) => {
+                self.sequence(expr, items, dst)?;
+            }
+            ExprKind::Dict(pairs) => self.dict(pairs, dst, span)?,
+            ExprKind::Slice { lower, upper, step } => {
+                let start = self.scope().next;
+                for bound in [lower, upper, step] {
+                    let reg = self.alloc();
+                    if let Some(bound) = bound {
+                        self.expr_to(bound, reg)?;
+                    } else {
+                        self.load_constant(reg, Constant::None, span);
+                    }
+                }
+                self.emit(Op::MakeSlice(dst, start), span);
+            }
+            ExprKind::Lambda { params, body } => {
+                let mut scope = Scope::new("<lambda>", self.source, false);
+                captured_by_expr(body, &mut scope.captured);
+                let reg = self.closure(params, scope, Vec::new(), span, |this| {
+                    let reg = this.expr(body)?;
+                    this.emit(Op::Return(reg), body.span);
+                    Ok(())
+                })?;
+                self.emit(Op::Move(dst, reg), span);
+            }
+            ExprKind::IfElse {
+                condition,
+                then,
+                otherwise,
+            } => {
+                let skip = self.jump_if(condition, false)?;
+                let assigned = self.scope().assigned.clone();
+                self.expr_to(then, dst)?;
+                let end = self.emit(Op::Jump(0), span);
+                self.scope().patch(&skip);
+                self.scope().assigned.clone_from(&assigned);
+                self.expr_to(otherwise, dst)?;
+                self.scope().assigned = assigned;
+                self.scope().patch(&[end]);
+            }
+            ExprKind::Logical { left, op, right } => {
+                self.expr_to(left, dst)?;
+                let end = match op {
+                    LogicalOp::And => self.emit(Op::JumpIfFalse(dst, 0), span),
+                    LogicalOp::Or => self.emit(Op::JumpIfTrue(dst, 0), span),
+                };
+                let assigned = self.scope().assigned.clone();
+                self.expr_to(right, dst)?;
+                self.scope().assigned = assigned;
+                self.scope().patch(&[end]);
+            }
+            ExprKind::Chain { first, rest } => {
+                let mut left = self.expr(first)?;
+                let mut ends = Vec::new();
+                let assigned = self.scope().assigned.clone();
+                for (index, (op, operand)) in rest.iter().enumerate() {
+                    let right = self.expr(operand)?;
+                    self.emit(Op::Binary(*op, dst, left, right), span);
+                    if index + 1 < rest.len() {
+                        ends.push(self.emit(Op::JumpIfFalse(dst, 0), span));
+                    }
+                    left = right;
+                }
+                self.scope().assigned = assigned;
+                self.scope().patch(&ends);
+            }
+            ExprKind::Comprehension {
+                kind,
+                element,
+                value,
+                clauses,
+            } => self.comprehension(*kind, element, value.as_deref(), clauses, dst, span)?,
+            ExprKind::Format(parts) => self.format(parts, dst, span)?,
+            ExprKind::Unary { op, expr } => {
+                if *op == UnaryOp::Minus
+                    && let ExprKind::Int(value) = expr.kind
+                    && let Some(value) = value.checked_neg().and_then(|it| i32::try_from(it).ok())
+                {
+                    self.emit(Op::LoadInt(dst, value), span);
+                    return Ok(());
+                }
+                let reg = self.expr(expr)?;
+                self.emit(Op::Unary(*op, dst, reg), span);
+            }
+            ExprKind::Binary { left, op, right } => {
+                let left = self.expr(left)?;
+                self.binary(dst, left, *op, right, span)?;
+            }
+            ExprKind::Call { callee, args } => {
+                // A call leaves its result in its first register, so reuse `dst` when it is last.
+                let base = if dst + 1 == self.scope().next {
+                    dst
+                } else {
+                    self.alloc()
+                };
+                let reg = self.call(callee, args, base, span)?;
+                if reg != dst {
+                    self.emit(Op::Move(dst, reg), span);
+                }
+            }
+            ExprKind::Index { target, index } => {
+                let target = self.expr(target)?;
+                let index = self.expr(index)?;
+                self.emit(Op::Index(dst, target, index), span);
+            }
+            ExprKind::Attr { target, name } => {
+                let target = self.expr(target)?;
+                let name = self.scope().name(name);
+                self.emit(Op::GetAttr(dst, target, name), span);
+            }
+            ExprKind::Await(inner) => {
+                let reg = self.expr(inner)?;
+                self.emit(Op::Await(dst, reg), span);
+            }
+        }
+        Ok(())
+    }
+
+    fn binary(
+        &mut self,
+        dst: Reg,
+        left: Reg,
+        op: BinaryOp,
+        right: &'a Expr,
+        span: Span,
+    ) -> Result<()> {
+        if let Some(value) = small_int(right) {
+            match op {
+                BinaryOp::Add => {
+                    self.emit(Op::AddInt(dst, left, value), span);
+                    return Ok(());
+                }
+                BinaryOp::Sub => {
+                    self.emit(Op::SubInt(dst, left, value), span);
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+        let right = self.expr(right)?;
+        let op = match op {
+            BinaryOp::Add => Op::Add(dst, left, right),
+            BinaryOp::Sub => Op::Sub(dst, left, right),
+            BinaryOp::Mul => Op::Mul(dst, left, right),
+            op => Op::Binary(op, dst, left, right),
+        };
+        self.emit(op, span);
+        Ok(())
+    }
+
+    fn sequence(&mut self, expr: &'a Expr, items: &'a [Expr], dst: Reg) -> Result<()> {
+        let span = expr.span;
+        let is_tuple = matches!(expr.kind, ExprKind::Tuple(_));
+        let first = if is_tuple {
+            items
+        } else {
+            &items[..items.len().min(LITERAL_CHUNK)]
+        };
+        let start = self.scope().next;
+        for item in first {
+            let reg = self.alloc();
+            self.expr_to(item, reg)?;
+        }
+        let count = self.scope().index(first.len());
+        self.emit(
+            match expr.kind {
+                ExprKind::Tuple(_) => Op::MakeTuple(dst, start, count),
+                ExprKind::Set(_) => Op::MakeSet(dst, start, count),
+                _ => Op::MakeList(dst, start, count),
+            },
+            span,
+        );
+        self.scope().next = start;
+        for item in &items[first.len()..] {
+            let reg = self.expr(item)?;
+            self.emit(Op::Append(dst, reg), span);
+            self.scope().next = start;
+        }
+        Ok(())
+    }
+
+    fn dict(&mut self, pairs: &'a [(Expr, Expr)], dst: Reg, span: Span) -> Result<()> {
+        let (first, rest) = pairs.split_at(pairs.len().min(LITERAL_CHUNK));
+        let start = self.scope().next;
+        for (key, value) in first {
+            let key_reg = self.alloc();
+            self.expr_to(key, key_reg)?;
+            let value_reg = self.alloc();
+            self.expr_to(value, value_reg)?;
+        }
+        let count = self.scope().index(first.len());
+        self.emit(Op::MakeDict(dst, start, count), span);
+        self.scope().next = start;
+        for (key, value) in rest {
+            let key = self.expr(key)?;
+            let value = self.expr(value)?;
+            self.emit(Op::DictSet(dst, key, value), span);
+            self.scope().next = start;
+        }
+        Ok(())
+    }
+
+    fn format(&mut self, parts: &'a [FormatPart], dst: Reg, span: Span) -> Result<()> {
+        let start = self.scope().next;
+        for part in parts {
+            let reg = self.alloc();
+            match part {
+                FormatPart::Text(text) => {
+                    self.load_constant(reg, Constant::String(text.clone()), span);
+                }
+                FormatPart::Value {
+                    expr,
+                    repr: false,
+                    spec,
+                } if spec.is_empty() => self.expr_to(expr, reg)?,
+                FormatPart::Value { expr, repr, spec } => {
+                    let value = self.expr(expr)?;
+                    let spec = if spec.is_empty() {
+                        NO_NAME
+                    } else {
+                        self.scope().constant(Constant::String(spec.clone()))
+                    };
+                    self.emit(Op::Format(*repr, reg, value, spec), expr.span);
+                    self.scope().next = reg + 1;
+                }
+            }
+        }
+        let count = self.scope().index(parts.len());
+        self.emit(Op::Concat(dst, start, count), span);
+        Ok(())
+    }
+
+    fn comprehension(
+        &mut self,
+        kind: ComprehensionKind,
+        element: &'a Expr,
+        value: Option<&'a Expr>,
+        clauses: &'a [Clause],
+        dst: Reg,
+        span: Span,
+    ) -> Result<()> {
+        let result = self.alloc();
+        self.emit(
+            match kind {
+                ComprehensionKind::List => Op::MakeList(result, 0, 0),
+                ComprehensionKind::Set => Op::MakeSet(result, 0, 0),
+                ComprehensionKind::Dict => Op::MakeDict(result, 0, 0),
+            },
+            span,
+        );
+        let depth = self.scope().overlays.len();
+        self.clauses(clauses, &mut |this| {
+            if let Some(value) = value {
+                let key = this.expr(element)?;
+                let value = this.expr(value)?;
+                this.emit(Op::DictSet(result, key, value), span);
+            } else {
+                let item = this.expr(element)?;
+                this.emit(Op::Append(result, item), span);
+            }
+            Ok(())
+        })?;
+        self.scope().overlays.truncate(depth);
+        self.emit(Op::Move(dst, result), span);
+        Ok(())
+    }
+
+    fn clauses(
+        &mut self,
+        clauses: &'a [Clause],
+        body: &mut dyn FnMut(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let Some((clause, rest)) = clauses.split_first() else {
+            return body(self);
+        };
+        let iterator = self.alloc();
+        // The iterable is evaluated before its own variables exist.
+        let source = self.expr(&clause.iter)?;
+        self.emit(Op::GetIter(iterator, source), clause.iter.span);
+        let mut names = HashMap::new();
+        let mut targets = Vec::new();
+        rsl_types::target_names(&clause.target, &mut |name| targets.push(name.to_string()));
+        for name in targets {
+            let reg = self.alloc();
+            let place = if self.scope().captured.contains(&name) {
+                self.emit(Op::LoadInt(reg, 0), clause.target.span);
+                self.emit(Op::NewCell(reg), clause.target.span);
+                Place::Cell(reg)
+            } else {
+                Place::Register(reg)
+            };
+            names.insert(name, place);
+        }
+        self.scope().overlays.push(Overlay {
+            names,
+            is_class: false,
+        });
+        let assigned = self.scope().assigned.clone();
+        let start = self.scope().here();
+        let exit = self.next_item(iterator, &clause.target, clause.target.span)?;
+        let mut skips = Vec::new();
+        for filter in &clause.filters {
+            skips.extend(self.jump_if(filter, false)?);
+        }
+        self.clauses(rest, body)?;
+        self.scope().patch_to(&skips, start);
+        let back = self.emit(Op::Jump(0), clause.target.span);
+        self.scope().patch_to(&[back], start);
+        self.scope().patch(&[exit]);
+        self.scope().assigned = assigned;
+        Ok(())
+    }
+
+    /// Compiles a call whose frame starts at `base`, the last used register, and returns `base`.
+    fn call(&mut self, callee: &'a Expr, args: &'a [Arg], base: Reg, span: Span) -> Result<Reg> {
+        if args.is_empty()
+            && matches!(&callee.kind, ExprKind::Name(name) if name == "super")
+            && self.resolve("super") == Place::Global
+        {
+            self.super_proxy(base, span)?;
+            return Ok(base);
+        }
+        let spread = args
+            .iter()
+            .any(|arg| matches!(arg, Arg::Star(_) | Arg::DoubleStar(_)));
+        let keywords: Vec<String> = args
+            .iter()
+            .filter_map(|arg| match arg {
+                Arg::Keyword(name, _) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        if !spread
+            && keywords.is_empty()
+            && let ExprKind::Attr { target, name } = &callee.kind
+        {
+            self.expr_to(target, base)?;
+            let count = self.args(args)?;
+            let name = self.scope().name(name);
+            self.emit(Op::CallMethod(base, name, count), span);
+            self.scope().next = base + 1;
+            return Ok(base);
+        }
+        self.expr_to(callee, base)?;
+        if spread {
+            self.spread_args(args, span)?;
+            self.emit(Op::CallSpread(base), span);
+        } else {
+            let count = self.args(args)?;
+            if keywords.is_empty() {
+                self.emit(Op::Call(base, count), span);
+            } else {
+                let scope = self.scope();
+                let index = scope.index(scope.chunk.keywords.len());
+                scope.chunk.keywords.push(keywords);
+                scope.emit(Op::CallKeywords(base, count, index), span);
+            }
+        }
+        self.scope().next = base + 1;
+        Ok(base)
+    }
+
+    fn args(&mut self, args: &'a [Arg]) -> Result<u16> {
+        for arg in args {
+            let reg = self.alloc();
+            self.expr_to(arg.expr(), reg)?;
+        }
+        Ok(self.scope().index(args.len()))
+    }
+
+    /// Builds one list and one dict from arguments that contain `*` or `**`.
+    fn spread_args(&mut self, args: &'a [Arg], span: Span) -> Result<()> {
+        let list = self.alloc();
+        let dict = self.alloc();
+        self.emit(Op::MakeList(list, 0, 0), span);
+        self.emit(Op::MakeDict(dict, 0, 0), span);
+        for arg in args {
+            let mark = self.scope().next;
+            match arg {
+                Arg::Positional(expr) => {
+                    let reg = self.expr(expr)?;
+                    self.emit(Op::Append(list, reg), expr.span);
+                }
+                Arg::Star(expr) => {
+                    let reg = self.expr(expr)?;
+                    self.emit(Op::Extend(list, reg), expr.span);
+                }
+                Arg::DoubleStar(expr) => {
+                    let reg = self.expr(expr)?;
+                    self.emit(Op::Extend(dict, reg), expr.span);
+                }
+                Arg::Keyword(name, expr) => {
+                    let key = self.alloc();
+                    self.load_constant(key, Constant::String(name.clone()), expr.span);
+                    let reg = self.expr(expr)?;
+                    self.emit(Op::DictSet(dict, key, reg), expr.span);
+                }
+            }
+            self.scope().next = mark;
+        }
+        Ok(())
+    }
+
+    fn super_proxy(&mut self, dst: Reg, span: Span) -> Result<()> {
+        let receiver = self
+            .scope()
+            .chunk
+            .params
+            .first()
+            .map(|param| param.name.clone());
+        let Some(receiver) = receiver.filter(|_| !self.scope().is_module) else {
+            return Err(error("super() requires a method call", span));
+        };
+        self.load_name(&receiver, dst, span);
+        self.emit(Op::Super(dst, dst), span);
+        Ok(())
     }
 }
 
-fn type_to_tag(ty: &Type) -> Option<TypeTag> {
-    match ty {
-        Type::Any => Option::None,
-        Type::Int => Some(TypeTag::Int),
-        Type::Float => Some(TypeTag::Float),
-        Type::Str => Some(TypeTag::Str),
-        Type::Bool => Some(TypeTag::Bool),
-        Type::None => Some(TypeTag::None),
-        Type::List => Some(TypeTag::List),
-        Type::Dict => Some(TypeTag::Dict),
-        Type::Class(name) => Some(TypeTag::Class(name.clone())),
+fn error(message: impl Into<String>, span: Span) -> Diagnostic {
+    Diagnostic::error(ErrorCode::UnexpectedToken, message, span)
+}
+
+fn is_builtin(name: &str) -> bool {
+    rsl_types::BUILTINS.contains(&name)
+        || rsl_types::EXCEPTIONS
+            .iter()
+            .any(|(exception, _)| *exception == name)
+}
+
+/// Integer literal that fits the immediate operand of an instruction.
+fn small_int(expr: &Expr) -> Option<i16> {
+    match &expr.kind {
+        ExprKind::Int(value) => i16::try_from(*value).ok(),
+        ExprKind::Unary {
+            op: UnaryOp::Minus,
+            expr,
+        } => small_int(expr).and_then(i16::checked_neg),
+        _ => None,
     }
 }
 
-const fn binary_op(op: BinaryOp) -> Op {
-    match op {
-        BinaryOp::Add => Op::Add,
-        BinaryOp::Sub => Op::Sub,
-        BinaryOp::Mul => Op::Mul,
-        BinaryOp::Div => Op::Div,
-        BinaryOp::FloorDiv => Op::FloorDiv,
-        BinaryOp::Mod => Op::Mod,
-        BinaryOp::Eq => Op::Eq,
-        BinaryOp::NotEq => Op::NotEq,
-        BinaryOp::Lt => Op::Lt,
-        BinaryOp::LtEq => Op::LtEq,
-        BinaryOp::Gt => Op::Gt,
-        BinaryOp::GtEq => Op::GtEq,
-        BinaryOp::In => Op::Contains,
+const fn writes_once(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Logical { .. }
+        | ExprKind::IfElse { .. }
+        | ExprKind::Chain { .. }
+        | ExprKind::Lambda { .. } => false,
+        ExprKind::List(items) | ExprKind::Set(items) => items.len() <= LITERAL_CHUNK,
+        ExprKind::Dict(pairs) => pairs.len() <= LITERAL_CHUNK,
+        _ => true,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsl_bytecode::disassemble_module;
+    use rsl_bytecode::disassemble;
+
+    fn listing(source: &str) -> String {
+        let output = compile_source(source);
+        assert!(
+            output.diagnostics.diagnostics().is_empty(),
+            "{:?}",
+            output.diagnostics.diagnostics()
+        );
+        disassemble(&output.module.unwrap_or_else(|| panic!("compiled module")))
+    }
 
     #[test]
     fn compiles_add_function() {
-        let source = "def add(a: int, b: int) -> int:\n    return a + b\nprint(add(1, 2))\n";
-        let output = compile_source(source);
-        assert!(output.diagnostics.diagnostics().is_empty());
-        let module = output.module.unwrap_or_else(|| panic!("compiled module"));
-        insta::assert_snapshot!(disassemble_module(&module));
+        insta::assert_snapshot!(listing(
+            "def add(a: int, b: int) -> int:\n    return a + b\nprint(add(1, 2))\n"
+        ));
     }
 
     #[test]
     fn inserts_cast_only_on_dynamic_boundary() {
-        let proven = compile_source("n: int = 1\nn = n + 1\nprint(n)\n");
-        let proven_module = proven.module.unwrap_or_else(|| panic!("compiled module"));
-        let proven_text = disassemble_module(&proven_module);
-        assert!(!proven_text.contains("CAST"));
+        assert!(!listing("n: int = 1\nn = n + 1\nprint(n)\n").contains("Cast"));
+        assert!(listing("x = 1\nn: int = x\nprint(n)\n").contains("Cast"));
+    }
 
-        let boundary = compile_source("x = 1\nn: int = x\nprint(n)\n");
-        let boundary_module = boundary.module.unwrap_or_else(|| panic!("compiled module"));
-        let boundary_text = disassemble_module(&boundary_module);
-        assert!(boundary_text.contains("CAST int"));
+    #[test]
+    fn checks_only_names_that_may_be_unset() {
+        assert!(!listing("def f(a):\n    b = a\n    return b\n").contains("CheckLocal"));
+        assert!(
+            listing("def f(a):\n    if a:\n        b = 1\n    return b\n").contains("CheckLocal")
+        );
     }
 }

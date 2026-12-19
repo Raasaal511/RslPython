@@ -1,0 +1,27 @@
+import task
+
+class Square:
+    def __init__(self, value):
+        self.value = value
+
+    def area(self):
+        return self.value ** 2
+
+OFFSET = {"by": 3}
+
+def work(value):
+    return [Square(value).area() + OFFSET["by"]]
+
+def fail(value):
+    raise KeyError("missing")
+
+print(task.map(work, [1, 2, 3]))
+print(task.run(work, 10), task.together(lambda: 1, lambda: 2))
+try:
+    task.run(fail, 1)
+except KeyError as err:
+    print("caught", err)
+try:
+    task.run(work, Square(1))
+except TypeError as err:
+    print(err)

@@ -1,0 +1,36 @@
+ret 0
+brk end
+cont end
+caught v ValueError('v') ('v',)
+[('ret', 0), ('brk', 0), ('cont', 0), ('cont', 1), ('cont', 2), ('exc', 0)]
+1
+inner
+outer 'k'
+fin
+r
+enter
+enter
+5
+exit False in with
+exit False in with
+enter
+exit True None
+5
+enter
+exit True None
+enter
+exit True None
+enter
+exit False up
+got up
+code 5 5
+E code 5
+8
+assert bad n
+ne
+1
+f 1
+f 2
+3
+f 3
+f 4

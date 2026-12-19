@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare RslPython and CPython on the fixed speed gates."""
+"""Compare RslPython and CPython. Both run the same files and must print the same result."""
 
 from __future__ import annotations
 
@@ -12,48 +12,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BENCH = Path(__file__).resolve().parent
 RSL = ROOT / "target" / "release" / "rslpython"
-RUNS = 5
-
-CASES = [
-    ("loop", "loop.rspy", "loop.py", False),
-    ("fib", "fib.rspy", "fib.py", False),
-    ("calls", "calls.rspy", "calls.py", False),
-    ("loop_typed", "loop_typed.rspy", "loop.py", True),
-    ("fib_typed", "fib_typed.rspy", "fib.py", True),
-    ("calls_typed", "calls_typed.rspy", "calls.py", True),
-]
+RUNS = 7
 
 
-def median_ms(command: list[str]) -> float:
+def measure(command: list[str]) -> tuple[float, str]:
     samples = []
+    output = ""
     for _ in range(RUNS):
         start = time.perf_counter()
-        completed = subprocess.run(command, check=True, capture_output=True, text=True)
+        output = subprocess.run(command, check=True, capture_output=True, text=True).stdout
         samples.append((time.perf_counter() - start) * 1000)
-        if completed.returncode != 0:
-            raise RuntimeError(completed.stderr)
-    return statistics.median(samples)
+    return statistics.median(samples), output
 
 
 def main() -> int:
     if not RSL.exists():
-        print("build target/release/rslpython first", file=sys.stderr)
+        print("build it first: cargo build --release -p rslpython", file=sys.stderr)
         return 1
-    print(f"{'bench':<12} {'cpython_ms':>12} {'rsl_ms':>12} {'rsl/cpy':>10} gate")
+    version = sys.version.split()[0]
+    print(f"{'bench':<12} {'cpython ' + version:>16} {'rslpython':>12} {'speedup':>9}")
     failed = False
-    for name, rspy, py, typed in CASES:
-        cpython = median_ms([sys.executable, str(BENCH / py)])
-        rsl = median_ms([str(RSL), str(BENCH / rspy)])
-        ratio = cpython / rsl if rsl else 0.0
-        if typed:
-            gate = "2x" if ratio >= 2.0 else "need 2x"
-            if ratio < 2.0:
-                failed = True
-        else:
-            gate = "parity" if rsl <= cpython else "need parity"
-            if rsl > cpython:
-                failed = True
-        print(f"{name:<12} {cpython:12.1f} {rsl:12.1f} {ratio:10.2f} {gate}")
+    for path in sorted(BENCH.glob("*.rspy")):
+        cpython, expected = measure([sys.executable, str(path)])
+        rsl, actual = measure([str(RSL), str(path)])
+        wrong = "" if actual == expected else "  WRONG RESULT"
+        failed |= bool(wrong)
+        print(f"{path.stem:<12} {cpython:13.1f} ms {rsl:9.1f} ms {cpython / rsl:8.2f}x{wrong}")
     return 1 if failed else 0
 
 

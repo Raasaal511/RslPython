@@ -4,13 +4,18 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread;
 
 use clap::Parser;
-use rsl_bytecode::disassemble_module;
+use rsl_bytecode::disassemble;
 use rsl_compiler::compile_source;
-use rsl_diagnostics::{SourceFile, render_diagnostics};
+use rsl_diagnostics::{SourceFile, print_diagnostics};
 use rsl_types::check_source;
-use rsl_vm::Session;
+use rsl_vm::{STACK_SIZE, Session};
+
+/// Programs create many small objects, which this allocator handles faster.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[derive(Parser)]
 #[command(
@@ -35,6 +40,16 @@ struct Cli {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    // Deeply nested data needs more stack than the main thread usually has.
+    thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(|| execute(cli))
+        .ok()
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_else(|| ExitCode::from(101))
+}
+
+fn execute(cli: Cli) -> ExitCode {
     if let Some(source) = cli.command_src {
         return run_inline(&source, cli.check, cli.disasm);
     }
@@ -95,20 +110,17 @@ fn finish_run(file: &SourceFile, source: &str) -> ExitCode {
 }
 
 fn finish_run_with_paths(file: &SourceFile, source: &str, paths: &[PathBuf]) -> ExitCode {
-    let mut session = Session::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        session.add_search_path(cwd);
-    }
+    let mut session = Session::streaming();
+    // Modules next to the program come before the ones in the current directory.
     for path in paths {
         session.add_search_path(path);
     }
-    let output = session.run(source);
-    print!("{}", output.stdout);
+    if let Ok(cwd) = std::env::current_dir() {
+        session.add_search_path(cwd);
+    }
+    let output = session.run_file(&file.name, source);
     if output.diagnostics.has_errors() {
-        eprint!(
-            "{}",
-            render_diagnostics(file, output.diagnostics.diagnostics())
-        );
+        print_diagnostics(&output.source, output.diagnostics.diagnostics());
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -118,10 +130,7 @@ fn finish_run_with_paths(file: &SourceFile, source: &str, paths: &[PathBuf]) -> 
 fn finish_check(file: &SourceFile, source: &str) -> ExitCode {
     let output = check_source(source);
     if output.diagnostics.has_errors() {
-        eprint!(
-            "{}",
-            render_diagnostics(file, output.diagnostics.diagnostics())
-        );
+        print_diagnostics(file, output.diagnostics.diagnostics());
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -131,28 +140,25 @@ fn finish_check(file: &SourceFile, source: &str) -> ExitCode {
 fn finish_disasm(file: &SourceFile, source: &str) -> ExitCode {
     let output = compile_source(source);
     if output.diagnostics.has_errors() {
-        eprint!(
-            "{}",
-            render_diagnostics(file, output.diagnostics.diagnostics())
-        );
+        print_diagnostics(file, output.diagnostics.diagnostics());
         return ExitCode::from(1);
     }
     output.module.map_or_else(
         || ExitCode::from(1),
         |module| {
-            print!("{}", disassemble_module(&module));
+            print!("{}", disassemble(&module));
             ExitCode::SUCCESS
         },
     )
 }
 
 fn repl() -> ExitCode {
-    println!("RslPython 0.1.0 (rslpython)");
+    println!("RslPython {} (rslpython)", env!("CARGO_PKG_VERSION"));
     println!("Type exit() or Ctrl-D to quit.");
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut buffer = String::new();
-    let mut session = Session::new();
+    let mut session = Session::streaming();
     if let Ok(cwd) = std::env::current_dir() {
         session.add_search_path(cwd);
     }
@@ -181,22 +187,29 @@ fn repl() -> ExitCode {
             continue;
         }
         let source = std::mem::take(&mut buffer);
-        let output = session.run(&source);
-        print!("{}", output.stdout);
+        let output = session.run_interactive(&source);
         if output.diagnostics.has_errors() {
-            let file = SourceFile::new("<stdin>", source);
-            eprint!(
-                "{}",
-                render_diagnostics(&file, output.diagnostics.diagnostics())
-            );
+            print_diagnostics(&output.source, output.diagnostics.diagnostics());
         }
     }
     ExitCode::SUCCESS
 }
 
+/// Returns whether the REPL should read another line before running the input.
 fn needs_more(source: &str) -> bool {
     let trimmed = source.trim_end();
-    trimmed.ends_with(':') || trimmed.ends_with('\\')
+    if trimmed.ends_with('\\') {
+        return true;
+    }
+    let open = source.matches(['(', '[', '{']).count();
+    if open > source.matches([')', ']', '}']).count() {
+        return true;
+    }
+    // A block ends with an empty line.
+    let starts_block = source
+        .lines()
+        .any(|line| line.trim_end().ends_with(':') || line.starts_with('@'));
+    starts_block && !source.ends_with("\n\n")
 }
 
 fn read_source(path: &Path) -> Option<(SourceFile, String)> {

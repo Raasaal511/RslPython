@@ -1,0 +1,108 @@
+log = []
+def f(mode):
+    for i in range(3):
+        try:
+            if mode == "ret":
+                return i
+            if mode == "brk":
+                break
+            if mode == "cont":
+                continue
+            if mode == "exc":
+                raise ValueError("v")
+        except KeyError:
+            log.append("wrong")
+        finally:
+            log.append((mode, i))
+    return "end"
+for m in ["ret", "brk", "cont"]:
+    print(m, f(m))
+try:
+    f("exc")
+except ValueError as e:
+    print("caught", e, repr(e), e.args)
+print(log)
+def g():
+    x = 1
+    try:
+        return x
+    finally:
+        x = 2
+print(g())
+def h():
+    try:
+        try:
+            1 / 0
+        except ZeroDivisionError:
+            raise KeyError("k")
+        finally:
+            print("inner")
+    except (KeyError, ValueError) as e:
+        print("outer", e)
+        return "r"
+    else:
+        print("never")
+    finally:
+        print("fin")
+print(h())
+class CM:
+    def __init__(self, sup):
+        self.sup = sup
+    def __enter__(self):
+        print("enter")
+        return 5
+    def __exit__(self, t, v, tb):
+        print("exit", t is None, v)
+        return self.sup
+with CM(True) as q, CM(False):
+    print(q)
+    raise ValueError("in with")
+def w():
+    with CM(False) as z:
+        return z
+print(w())
+for i in range(2):
+    with CM(False):
+        continue
+try:
+    with CM(False):
+        raise IndexError("up")
+except IndexError as e:
+    print("got", e)
+class E(Exception):
+    def __init__(self, code):
+        super().__init__(f"code {code}")
+        self.code = code
+try:
+    try:
+        raise E(5)
+    except E as e:
+        print(e, e.code)
+        raise
+except Exception as e:
+    print(type(e).__name__, e)
+n = 0
+while True:
+    n += 1
+    if n % 2: continue
+    if n > 6: break
+print(n)
+try:
+    assert n == 1, "bad n"
+except AssertionError as e:
+    print("assert", e)
+def und():
+    try:
+        print(zz)
+    except NameError:
+        return "ne"
+print(und())
+i = 0
+while i < 5:
+    try:
+        i += 1
+        if i == 2: continue
+        if i == 4: break
+        print(i)
+    finally:
+        print("f", i)

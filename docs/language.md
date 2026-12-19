@@ -1,117 +1,119 @@
 # Language reference
 
-RslPython is a Python-like educational language. Files use the `.rspy` extension.
+RslPython looks and behaves like Python, with enforced annotations. Files use the `.rspy` extension. This page lists what differs from Python and what is supported.
 
-## Bindings
+## Bindings and types
 
 ```python
 x = 1          # dynamic
-n: int = 1     # strict int
+n: int = 1     # strict: n stays an int
+const LIMIT = 10
 ```
 
-Unannotated names may change type. Annotated names keep the declared type for their lifetime.
+Type names: `int`, `float`, `str`, `bool`, `None`, `list`, `tuple`, `dict`, `set`, and class names, including imported ones. `list` means a list of unknown values.
 
-`const` creates a binding that cannot be reassigned:
-
-```python
-const PI = 3
-const NAME: str = "RslPython"
-```
-
-## Types
-
-Supported type names: `int`, `float`, `str`, `bool`, `None`, `list`, `dict`, and class names.
-
-`list` means a list of unknown values. `dict` means a dict of unknown keys and values. A class name means an instance of that class.
-
-Unannotated names have type `Any`. A typed name may receive an `Any` value, and the runtime then checks that value once at the boundary. Two different concrete types, such as `int` and `str`, are a static error.
+An annotation holds for the lifetime of the name. Two different concrete types are a static error. A value of unknown type is checked once, when it enters a typed name.
 
 ```python
-x = 1          # Any
-n: int = 1     # proven int
-n = n + 1      # no runtime cast
-n = x          # one runtime cast
+n = n + 1      # proven, no check
+n = x          # one runtime check
 n = "hi"       # static error
 ```
 
-`-> T` on a function is a strict return contract.
+Annotated parameters are checked on every call, and `-> T` when the function returns, also when it ends without `return`. A subclass fits where its base is expected. `int` does not fit `float`.
 
 ```python
-def add(a: int, b: int) -> int:
+def add(a: int, b: int = 0) -> int:
     return a + b
 ```
 
-A call with proven argument types needs no extra cast. A call that passes `Any` checks the annotated parameter once. JSON, HTTP payloads, container indexes, untyped attributes, and `except as err` produce `Any`.
+A default must fit its annotation, so `a: int = None` is an error.
 
-## Literals
+`const` names cannot be assigned again, also not through `global`.
 
-- integers: `0`, `42`
-- floats: `1.5`
-- strings: `"hello"`
-- booleans: `True`, `False`
-- none: `None`
-- lists: `[1, 2, 3]`
-- dicts: `{"a": 1}`
+## Syntax
 
-## Operators
+Supported as in Python:
 
-- arithmetic: `+ - * / // %`
-- comparison: `== != < <= > >=`
-- membership: `in`
-- boolean: `and or not`
-- unary: `+ -`
+- literals with `_`, hex, octal, binary, and exponents; raw and triple-quoted strings; f-strings with `!r` and format specifications
+- `+ - * / // % **`, `& | ^ ~ << >>`, all augmented assignments, chained comparisons, `in`, `is`, `and`, `or`, `not`
+- `a if c else b`, `lambda`, comprehensions, slices, unpacking
+- `if`, `while`, `for`, `break`, `continue`, `pass`, `del` of items and attributes, `assert`
+- `try` / `except` / `else` / `finally`, `raise`, `with`
+- functions with defaults, `*args`, keyword-only parameters, `**kwargs`, decorators, closures, `global`, `nonlocal`
+- classes with several bases, class attributes, `super()`, `property`, `staticmethod`, `classmethod`
 
-## Control flow
+Not supported yet: `yield`, `match`, `:=`, `*` in assignments, `else` after loops, `async for`, `async with`, complex numbers, `bytes`, `%` formatting of strings.
 
-```python
-if n > 0:
-    print(n)
-elif n == 0:
-    print(0)
-else:
-    print(-n)
+`(x for x in xs)` is accepted and builds a list at once.
 
-while n > 0:
-    n = n - 1
+## Classes
 
-for i in range(3):
-    if i == 1:
-        continue
-    print(i)
-```
+Operator methods: `__add__` and the other arithmetic ones with their reflected forms, `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__`, `__neg__`, `__len__`, `__bool__`, `__contains__`, `__getitem__`, `__setitem__`, `__delitem__`, `__iter__`, `__next__`, `__call__`, `__str__`, `__repr__`, `__format__`, `__getattr__`, `__enter__`, `__exit__`.
 
-Blocks use indentation. `pass` is a no-op. `break` and `continue` work in loops.
+An instance with `__eq__` cannot be a dict key.
+
+## Builtins
+
+`abs all any bool callable chr classmethod dict divmod enumerate filter float getattr hasattr hash id input int isinstance issubclass iter len list map max min next object ord pow print property range repr reversed round set setattr sorted staticmethod str sum super tuple type zip`
+
+`dict.keys()`, `values()`, and `items()` return lists.
 
 ## Exceptions
 
-```python
-try:
-    raise ValueError("bad input")
-except ValueError as err:
-    print(err)
-finally:
-    print("done")
-```
-
-Builtin exception types: `Exception`, `TypeError`, `ValueError`, `NameError`, `RuntimeError`, `ImportError`, `ZeroDivisionError`, `IndexError`.
-
-Runtime failures are catchable. An uncaught exception stops the program.
+`BaseException`, `Exception`, `ArithmeticError`, `ZeroDivisionError`, `OverflowError`, `AssertionError`, `AttributeError`, `ImportError`, `LookupError`, `IndexError`, `KeyError`, `NameError`, `UnboundLocalError`, `OSError`, `HttpError`, `TimeoutError`, `RuntimeError`, `RecursionError`, `NotImplementedError`, `StopIteration`, `TypeError`, `ValueError`.
 
 ## Modules
 
-```python
-import math
-from math import sqrt
+`import greet` looks for `greet.rspy` next to the program, then in the current directory and in `RSLPYTHONPATH`.
 
-print(math.pi)
-print(sqrt(9))
+| Module | Content |
+| --- | --- |
+| `math` | `pi e tau inf nan`, `sqrt floor ceil trunc exp log log2 log10 sin cos tan asin acos atan atan2 hypot gcd fabs degrees radians isnan isinf` |
+| `json` | `dumps(value, indent=None)`, `loads(text)`; text keeps non-ASCII letters |
+| `time` | `time()`, `perf_counter()`, `sleep(seconds)` |
+| `os` | `getenv(name, default=None)` |
+| `fs` | `read(path)`, `write(path, text)`, `exists(path)` |
+| `http` | client and `serve` |
+| `web` | routing |
+| `task` | parallel work |
+
+## Web services
+
+```python
+import web
+
+app = web.App()
+
+@app.get("/users/{id}")
+async def get_user(req):
+    user_id = int(req["params"]["id"])
+    if user_id == 0:
+        raise web.HttpException(404, "no such user")
+    return {"id": user_id}
+
+@app.post("/users")
+async def create(req):
+    return {"status": 201, "body": req["json"], "headers": {"X-Trace": "1"}}
+
+app.run(8080, host="127.0.0.1", workers=4)
 ```
 
-User modules are `.rspy` files. `import greet` looks for `greet.rspy` next to the running file, in the current directory, and on `RSLPYTHONPATH`.
+`req` is a dict with `method`, `path`, `query`, `headers` (lowercase names), `body`, `params`, and `json` when the request has a JSON body. A handler returns a string, a list or dict (sent as JSON), or a dict with `status`, `body`, and `headers`.
 
-## HTTP
+`http.serve(handler, port, host, workers)` is the same server without routing. The number of workers defaults to the number of CPUs, or `RSLPYTHON_WORKERS`.
 
-`http` is the API client. A `Client` keeps default headers, a timeout, a base URL, cookies, and a connection pool.
+- Every worker has its own copy of the global variables. Keep shared state in a database.
+- A request body may have 8 MB. A client has 15 seconds to send it.
+- The server speaks plain HTTP/1.1. Put it behind a proxy for TLS.
+
+## Waiting
+
+`await` is allowed inside `async def`. It waits for `time.sleep`, `http` requests, and `task.run`, while the worker handles other requests. The same calls block outside `async def`.
+
+Calling an `async def` function runs it immediately; `await` in front of such a call changes nothing.
+
+## HTTP client
 
 ```python
 import http
@@ -119,130 +121,25 @@ import http
 client = http.Client("https://api.example.com")
 client.header("Accept", "application/json")
 client.timeout(10)
-
 res = client.get("/users", {"page": 1})
-print(res.status)
-print(res.ok)
-print(res.json())
-
-created = client.post("/users", {"name": "Ada"})
-created.raise_for_status()
+print(res.status, res.ok, res.json())
+client.post("/users", {"name": "Ada"}).raise_for_status()
+pages = client.all(["/users/1", "/users/2"])
 ```
 
-A request can also be built explicitly:
-
-```python
-req = http.Request("PUT", "/users/1")
-req.query("notify", True)
-req.header("X-Trace", "1")
-req.json({"name": "Ada"})
-res = client.send(req)
-```
-
-`http.get` and `http.post` are one-shot helpers. `http.encode` and `http.decode` convert between values and JSON text. Failures raise `HttpError`. Only `http` and `https` URLs are allowed.
-
-`client.get()` waits in the current worker. A batch uses the process HTTP pool, capped at 8 requests unless `RSLPYTHON_HTTP_POOL` says otherwise:
-
-```python
-pages = client.all(["/users/1", "/users/2", "/users/3"])
-print(pages[0].status)
-```
-
-A local server takes an `async def` handler. The request is a dict with `method`, `path`, `headers`, and `body`. The handler returns a string or a dict with `status` and `body`.
-
-```python
-import http
-
-async def handle(req):
-    client = http.Client("https://api.example.com")
-    user = await client.get("/users/1")
-    pages = await client.all(["/a", "/b"])
-    return {"status": 200, "body": user.text}
-
-http.serve(handle, 8080)
-```
-
-`await` is allowed only inside `async def`. It waits for `client.get`, `client.post`, `client.send`, or `client.all` and lets the worker run another ready request. A plain script keeps ordinary blocking `http.get()`.
+A client keeps connections and cookies, also between awaited calls. `http.Request` builds a request step by step, `http.get` and `http.post` are shortcuts, `http.encode` and `http.decode` convert JSON. Network failures raise `HttpError`. `client.all` runs 8 requests at a time, or `RSLPYTHON_HTTP_POOL`.
 
 ## Workers
-
-`task` runs explicit parallel work. Each worker has its own memory. Arguments and results are copied. `int`, `float`, `str`, `bool`, `None`, lists, and dicts of those values can cross the boundary. Class instances, modules, HTTP clients, and functions cannot.
 
 ```python
 import task
 
-def work(n: int) -> int:
+def work(n):
     return n + 1
 
 print(task.run(work, 41))
 print(task.map(work, [1, 2, 3, 4]))
-print(task.together(work, work))
+print(task.together(lambda: 1, lambda: 2))
 ```
 
-`task.run` waits for one task. `task.map` and `task.together` start the work before waiting and return results in order. A program that never calls `task`, `client.all`, `http.serve`, or `await` stays on one thread.
-
-## Functions
-
-```python
-def fact(n: int) -> int:
-    if n <= 1:
-        return 1
-    return n * fact(n - 1)
-```
-
-## Classes
-
-```python
-class Point:
-    def __init__(self, x: int, y: int):
-        self.x = x
-        self.y = y
-
-    def sum(self) -> int:
-        return self.x + self.y
-
-class NamedPoint(Point):
-    def __init__(self, x: int, y: int, name: str):
-        super().__init__(x, y)
-        self.name = name
-```
-
-Supported OOP features:
-
-- classes and single or multiple bases
-- instance attributes
-- methods with `self`
-- `__init__`
-- inheritance and method override
-- `super().method(...)`
-- `isinstance(obj, Class)`
-
-## Builtins
-
-- `print(...)`
-- `len(value)`
-- `range(...)`
-- `type(value)`
-- `isinstance(value, class_or_name)`
-- `str(value)`
-- `int(value)`
-- `super()`
-
-## Lists and dicts
-
-```python
-xs = [1, 2]
-xs.append(3)
-xs[0] = 9
-
-user = {"name": "Ada"}
-user["ok"] = True
-print(user.get("name"))
-print(user.keys())
-```
-
-Dict methods: `keys`, `values`, `items`, `get`, `pop`, `update`, `clear`.
-
-## Comments
-
-`#` starts a comment that runs to the end of the line.
+A worker receives copies of the function, everything it uses, and its arguments. Arguments and results must be plain data: numbers, strings, and containers of them.

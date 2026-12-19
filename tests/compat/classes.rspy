@@ -1,0 +1,87 @@
+class Base:
+    kind = "base"
+    count = 0
+    def __init__(self, name):
+        self.name = name
+        Base.count += 1
+    def hello(self):
+        return "base " + self.name
+    @property
+    def upper(self):
+        return self.name.upper()
+    @staticmethod
+    def util(x):
+        return x * 2
+    @classmethod
+    def make(cls, name):
+        return cls(name)
+    def __repr__(self):
+        return f"Base({self.name!r})"
+class A(Base):
+    def hello(self):
+        return "A>" + super().hello()
+class B(Base):
+    kind = "b"
+    def hello(self):
+        return "B>" + super().hello()
+class C(A, B):
+    def hello(self):
+        return "C>" + super().hello()
+c = C("x")
+print(c.hello(), c.kind, c.upper, C.util(4), C.make("z"), Base.count)
+print([c, c], {"k": c}, isinstance(c, B), issubclass(C, A), type(c).__name__)
+class Vec:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+    def __add__(self, o):
+        return Vec(self.x + o.x, self.y + o.y)
+    def __mul__(self, k):
+        return Vec(self.x * k, self.y * k)
+    def __rmul__(self, k):
+        return self * k
+    def __eq__(self, o):
+        return isinstance(o, Vec) and self.x == o.x and self.y == o.y
+    def __lt__(self, o):
+        return self.x < o.x
+    def __str__(self):
+        return f"<{self.x},{self.y}>"
+    def __len__(self):
+        return 2
+    def __getitem__(self, i):
+        return [self.x, self.y][i]
+    def __bool__(self):
+        return self.x != 0
+    def __call__(self, z):
+        return self.x + z
+    def __contains__(self, v):
+        return v == self.x or v == self.y
+    def __neg__(self):
+        return Vec(-self.x, -self.y)
+v = Vec(1, 2)
+print(v + Vec(3, 4), v * 3, 3 * v, v == Vec(1, 2), v != Vec(1, 2), len(v), v[1], bool(Vec(0, 1)), v(5), 2 in v, -v)
+print([str(x) for x in sorted([Vec(3, 0), Vec(1, 0), Vec(2, 0)])], Vec(1, 2) in [Vec(1, 2)])
+class It:
+    def __init__(self, n):
+        self.n = n
+    def __iter__(self):
+        self.i = 0
+        return self
+    def __next__(self):
+        if self.i >= self.n:
+            raise StopIteration
+        self.i += 1
+        return self.i
+print(list(It(3)), sum(It(4)), [x for x in It(2)], max(It(5)))
+a, b, c2 = It(3)
+print(a, b, c2)
+x = Base("q")
+x.extra = 5
+x.extra += 1
+print(x.extra, hasattr(x, "nope"), getattr(x, "nope", 7))
+try:
+    x.upper = 3
+except AttributeError:
+    print("ro")
+del x.extra
+print(hasattr(x, "extra"))

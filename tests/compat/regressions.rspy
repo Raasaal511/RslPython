@@ -1,0 +1,222 @@
+print("# fibshape_n-3")
+def f(n):
+    if n <= 1:
+        return n
+    return f(n - 1) + f(n - 3)
+print(f(10))
+print("# break_in_while")
+i = 0
+while i < 10:
+    if i == 3:
+        break
+    i = i + 1
+print(i)
+print("# continue_in_while")
+i = 0
+s = 0
+while i < 10:
+    i = i + 1
+    if i == 3:
+        continue
+    s = s + i
+print(s)
+print("# return_in_while")
+def f():
+    i = 0
+    while i < 10:
+        if i == 3:
+            return "found"
+        i = i + 1
+    return "none"
+print(f())
+print("# call_in_while")
+def g(x):
+    a = [x]
+    a.append(x)
+    b = {"k": a}
+    c = len(b["k"])
+    return c * 1.0
+i = 0
+t = 0.0
+while i < 3:
+    t = t + g(i)
+    i = i + 1
+print(t)
+print("# float_while")
+x = 0.5
+n = 0
+while x < 3:
+    x = x + 1
+    n = n + 1
+print(n)
+print("# two_local_call")
+def join(a, b):
+    return a + " " + b
+x = "Ada"
+y = "L"
+z = join(x, y)
+print(z)
+print("# two_local_call_eligible_str")
+def add(a, b):
+    return a + b
+x = "Ada"
+y = "L"
+z = add(x, y)
+print(z)
+print("# int_overflow")
+print(9223372036854775807 + 1)
+print("# big_mul")
+n = 1
+for i in range(1, 26):
+    n = n * i
+print(n)
+print("# sub_precision")
+a = 9007199254740993
+b = 0
+print(a - b)
+print("# neg_mod")
+print(-7 % 3)
+print(-7 // 2)
+print("# float_str")
+print(1.0)
+print(10 / 2)
+print("# list_repr")
+print(["a"])
+print("# nested_def")
+def outer():
+    def inner():
+        return 5
+    return inner()
+print(outer())
+print("# len_unicode")
+print(len("Привет"))
+print("# exc_in_while")
+i = 0
+while i < 3:
+    try:
+        raise ValueError("x")
+    except ValueError as e:
+        print(e)
+    i = i + 1
+print("# return_in_try_then_raise")
+def f():
+    try:
+        return 1
+    except ValueError:
+        return 2
+print(f())
+def g():
+    raise ValueError("boom")
+try:
+    g()
+except ValueError as e:
+    print("caught")
+print("# finally_return")
+def f():
+    try:
+        return 1
+    finally:
+        print("cleanup")
+print(f())
+print("# func_sees_global_change")
+x = 1
+def f():
+    return x
+x = 2
+print(f())
+x = 3
+print(f())
+print("# recursion_deep")
+def f(n):
+    if n <= 0:
+        return 0
+    return 1 + f(n - 1)
+print(f(900))
+print("# recursion_overflow")
+def f(n):
+    return f(n + 1)
+try:
+    f(0)
+except RuntimeError:
+    print("RecursionError")
+print("# bool_arith")
+print(True + 1)
+print("# chained_cmp")
+print(1 < 2 < 3)
+print("# aug_assign")
+x = 1
+x += 1
+print(x)
+print("# fstring")
+n = 3
+print(f"n={n}")
+print("# tuple_unpack")
+a, b = 1, 2
+print(a)
+print("# lambda")
+f = lambda x: x + 1
+print(f(1))
+print("# listcomp")
+print([x * 2 for x in range(3)])
+print("# kwargs")
+def f(a, b=2):
+    return a + b
+print(f(1))
+print("# slice")
+print("hello"[1:3])
+print("# str_methods")
+print("a,b".split(","))
+print("# with")
+import math
+print(math.floor(1.5))
+print("# custom_exc")
+class E(Exception):
+    pass
+try:
+    raise E("x")
+except E:
+    print("ok")
+print("# not_in")
+print(1 not in [2])
+print("# is_none")
+print(None is None)
+print("# pow")
+print(2 ** 10)
+print("# set")
+print(len({1, 2, 2}))
+print("# isinstance_int")
+print(isinstance(1, int))
+print("# decorator")
+def d(f):
+    return f
+@d
+def g():
+    return 1
+print(g())
+print("# redefine_func")
+def f():
+    return 1
+def f():
+    return 2
+print(f())
+print("# func_reassign")
+def f():
+    return 1
+def g():
+    return 2
+f = g
+def h():
+    return f()
+print(h())
+print("# undefined_local")
+def f():
+    if False:
+        y = 1
+    return y
+try:
+    print(f())
+except NameError:
+    print("NameError")
+print("# multi_line_call")
+print(1,
+      2)

@@ -1,0 +1,93 @@
+"""Routing on top of `http.serve`.
+
+import web
+
+app = web.App()
+
+@app.get("/users/{id}")
+async def user(req):
+    return {"id": int(req["params"]["id"])}
+
+app.run(8080)
+"""
+
+import http
+import json
+
+
+class HttpException(Exception):
+    """Raise it in a handler to answer with a status other than 200."""
+
+    def __init__(self, status, message=""):
+        super().__init__(message)
+        self.status = status
+
+
+def _split(path):
+    return [part for part in path.split("/") if part != ""]
+
+
+class App:
+    def __init__(self):
+        # Routes are grouped by method and length, so most of them are never compared.
+        self.routes = {}
+
+    def route(self, method, path):
+        def register(handler):
+            parts = _split(path)
+            key = (method, len(parts))
+            self.routes.setdefault(key, []).append((parts, handler))
+            return handler
+        return register
+
+    def get(self, path):
+        return self.route("GET", path)
+
+    def post(self, path):
+        return self.route("POST", path)
+
+    def put(self, path):
+        return self.route("PUT", path)
+
+    def patch(self, path):
+        return self.route("PATCH", path)
+
+    def delete(self, path):
+        return self.route("DELETE", path)
+
+    def match(self, method, parts):
+        for pattern, handler in self.routes.get((method, len(parts)), []):
+            params = {}
+            found = True
+            for i in range(len(parts)):
+                name = pattern[i]
+                if name.startswith("{") and name.endswith("}"):
+                    params[name[1:-1]] = parts[i]
+                elif name != parts[i]:
+                    found = False
+                    break
+            if found:
+                return handler, params
+        return None, None
+
+    async def handle(self, req):
+        parts = _split(req["path"])
+        handler, params = self.match(req["method"], parts)
+        if handler is None:
+            for method in ["GET", "POST", "PUT", "PATCH", "DELETE"]:
+                if self.match(method, parts)[0] is not None:
+                    return {"status": 405, "body": {"error": "method not allowed"}}
+            return {"status": 404, "body": {"error": "not found"}}
+        req["params"] = params
+        try:
+            if req["headers"].get("content-type", "").startswith("application/json"):
+                try:
+                    req["json"] = json.loads(req["body"])
+                except ValueError:
+                    raise HttpException(400, "body is not valid JSON")
+            return handler(req)
+        except HttpException as err:
+            return {"status": err.status, "body": {"error": str(err)}}
+
+    def run(self, port, host="127.0.0.1", workers=0):
+        http.serve(self.handle, port, host, workers)

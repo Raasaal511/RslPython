@@ -8,4 +8,6 @@ expression: rendered
  4 │     n = x
    │     ──┬──  
    │       ╰──── expected `int`, found `str`
+   │ 
+   │ Note: called from <module> at <string>:7
 ───╯

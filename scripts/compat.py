@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Check that programs in tests/compat behave the same in CPython and RslPython."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CASES = ROOT / "tests" / "compat"
+RSL = ROOT / "target" / "release" / "rslpython"
+
+
+def run(program: str, path: Path) -> str:
+    done = subprocess.run([program, str(path)], capture_output=True, text=True, timeout=60)
+    if done.returncode != 0:
+        return f"{done.stdout}\nexit code {done.returncode}\n{done.stderr}"
+    return done.stdout
+
+
+def main() -> int:
+    update = "--update" in sys.argv
+    if not update and not RSL.exists():
+        print("build it first: cargo build --release -p rslpython", file=sys.stderr)
+        return 1
+    failed = 0
+    for path in sorted(CASES.glob("*.rspy")):
+        expected = run(sys.executable, path)
+        if update:
+            path.with_suffix(".stdout").write_text(expected, encoding="utf-8")
+            continue
+        actual = run(str(RSL), path)
+        print("ok  " if actual == expected else "FAIL", path.name)
+        if actual == expected:
+            continue
+        failed += 1
+        pairs = zip(expected.splitlines(), actual.splitlines())
+        for number, (left, right) in enumerate(pairs, 1):
+            if left != right:
+                print(f"  line {number}\n    python: {left}\n    rsl:    {right}")
+                break
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

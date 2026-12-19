@@ -1,0 +1,4 @@
+xs = []
+for i in range(500000):
+    xs.append(i)
+print(sum([x * 2 for x in xs if x % 3 == 0]))

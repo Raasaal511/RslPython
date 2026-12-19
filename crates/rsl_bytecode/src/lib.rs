@@ -1,416 +1,345 @@
-//! Bytecode representation and disassembler.
+//! Register bytecode and its disassembler.
+//!
+//! Every instruction is eight bytes and names registers of the current frame.
+//! Comparison jumps test a condition and skip the `Jump` that follows them when it holds.
 
-use rsl_diagnostics::Span;
+use std::fmt::Write as _;
+use std::sync::Arc;
 
-/// Runtime type tag used by casts and annotated signatures.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TypeTag {
-    /// Integer.
-    Int,
-    /// Float.
-    Float,
-    /// String.
-    Str,
-    /// Boolean.
-    Bool,
-    /// None.
-    None,
-    /// List.
-    List,
-    /// Dict.
-    Dict,
-    /// Instance of a class.
-    Class(String),
-}
+pub use rsl_ast::{BinaryOp, ParamKind, UnaryOp};
+use rsl_diagnostics::{SourceFile, Span};
+pub use rsl_types::Type;
 
-impl TypeTag {
-    /// Parses a builtin type name.
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "int" => Self::Int,
-            "float" => Self::Float,
-            "str" => Self::Str,
-            "bool" => Self::Bool,
-            "None" => Self::None,
-            "list" => Self::List,
-            "dict" => Self::Dict,
-            _ => return Option::None,
-        })
-    }
+/// Register index inside a frame.
+pub type Reg = u16;
 
-    /// Display name.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Int => "int",
-            Self::Float => "float",
-            Self::Str => "str",
-            Self::Bool => "bool",
-            Self::None => "None",
-            Self::List => "list",
-            Self::Dict => "dict",
-            Self::Class(name) => name,
-        }
-    }
-}
+/// Marks an absent name index.
+pub const NO_NAME: u16 = u16::MAX;
 
 /// Constant pool entry.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Constant {
+    /// None.
+    None,
+    /// Boolean.
+    Bool(bool),
     /// Integer.
     Int(i64),
+    /// Integer outside the 64-bit range, as decimal text.
+    BigInt(String),
     /// Float.
     Float(f64),
     /// String.
     String(String),
-    /// Boolean.
-    Bool(bool),
-    /// None.
-    None,
-    /// Nested function index.
-    Function(u16),
 }
 
 /// Bytecode instruction.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
-    /// Push a constant.
-    Constant(u16),
-    /// Load a local slot.
-    LoadLocal(u16),
-    /// Store a local slot.
-    StoreLocal(u16),
-    /// Load a global name.
-    LoadGlobal(u16),
-    /// Store a global name.
-    StoreGlobal(u16),
-    /// Check that the top of stack matches a type.
-    Cast(TypeTag),
-    /// Discard the top of stack.
-    Pop,
-    /// Unary plus.
-    Plus,
-    /// Unary minus.
-    Neg,
-    /// Logical not.
-    Not,
-    /// Addition.
-    Add,
-    /// Subtraction.
-    Sub,
-    /// Multiplication.
-    Mul,
-    /// Division.
-    Div,
-    /// Floor division.
-    FloorDiv,
-    /// Modulo.
-    Mod,
-    /// Equality.
-    Eq,
-    /// Inequality.
-    NotEq,
-    /// Less than.
-    Lt,
-    /// Less or equal.
-    LtEq,
-    /// Greater than.
-    Gt,
-    /// Greater or equal.
-    GtEq,
-    /// Jump forward by offset.
-    Jump(u16),
-    /// Jump forward if the top is falsy, keeping the value.
-    JumpIfFalse(u16),
-    /// Jump forward if the top is truthy, keeping the value.
-    JumpIfTrue(u16),
-    /// Pop and jump forward if falsy.
-    PopJumpIfFalse(u16),
-    /// Absolute loop jump.
-    Loop(u16),
-    /// Call a function with argc arguments.
-    Call(u8),
-    /// Return from the current function.
-    Return,
-    /// Build a list from N stack values.
-    MakeList(u16),
-    /// Index a value.
-    Index,
-    /// Load an attribute.
-    GetAttr(u16),
-    /// Convert the top value into an iterator.
-    GetIter,
-    /// Advance an iterator or jump to end.
-    ForIter(u16),
-    /// Build a dict from N key/value pairs.
-    MakeDict(u16),
-    /// Store an attribute.
-    SetAttr(u16),
-    /// Store an index.
-    SetIndex,
-    /// Membership test.
-    Contains,
-    /// Create a class object from a descriptor.
-    MakeClass(u16),
-    /// Store a name as a constant.
-    StoreConst(u16),
-    /// Store a local constant.
-    StoreConstLocal(u16),
-    /// Push an exception handler. Offsets are relative to the next instruction.
-    PushHandler(u16),
-    /// Pop the current exception handler.
+    /// `r0 = r1`
+    Move(Reg, Reg),
+    /// `r0 = constants[1]`
+    LoadConst(Reg, u16),
+    /// `r0 = integer`
+    LoadInt(Reg, i32),
+    /// `r0 = globals[1]`. Holds a name index until the module is linked.
+    LoadGlobal(Reg, u32),
+    /// `globals[1] = r0`, unless the register is unset.
+    StoreGlobal(Reg, u32),
+    /// Fail with `NameError` when the register is unset.
+    CheckLocal(Reg, u16),
+    /// Wrap a register into a cell shared with closures.
+    NewCell(Reg),
+    /// `r0 = cell r1`
+    LoadCell(Reg, Reg),
+    /// `cell r0 = r1`
+    StoreCell(Reg, Reg),
+    /// `r0 = captured cell 1`
+    LoadFree(Reg, u16),
+    /// `captured cell 0 = r1`
+    StoreFree(u16, Reg),
+    /// `r0 = r1 + r2`
+    Add(Reg, Reg, Reg),
+    /// `r0 = r1 - r2`
+    Sub(Reg, Reg, Reg),
+    /// `r0 = r1 * r2`
+    Mul(Reg, Reg, Reg),
+    /// `r0 = r1 + integer`
+    AddInt(Reg, Reg, i16),
+    /// `r0 = r1 - integer`
+    SubInt(Reg, Reg, i16),
+    /// `r0 += r1`, extending lists and unshared strings in place.
+    AddAssign(Reg, Reg),
+    /// `r0 = r1 op r2` for the other operators.
+    Binary(BinaryOp, Reg, Reg, Reg),
+    /// `r0 = op r1`
+    Unary(UnaryOp, Reg, Reg),
+    /// Continue at an absolute instruction.
+    Jump(u32),
+    /// Jump when the register is falsy.
+    JumpIfFalse(Reg, u32),
+    /// Jump when the register is truthy.
+    JumpIfTrue(Reg, u32),
+    /// Skip the next jump when `r0 < r1`.
+    IfLt(Reg, Reg),
+    /// Skip the next jump when `r0 <= r1`.
+    IfLe(Reg, Reg),
+    /// Skip the next jump when `r0 == r1`.
+    IfEq(Reg, Reg),
+    /// Skip the next jump when `r0 != r1`.
+    IfNe(Reg, Reg),
+    /// Skip the next jump when `r0 < integer`.
+    IfLtInt(Reg, i16),
+    /// Skip the next jump when `r0 <= integer`.
+    IfLeInt(Reg, i16),
+    /// Skip the next jump when `r0 > integer`.
+    IfGtInt(Reg, i16),
+    /// Skip the next jump when `r0 >= integer`.
+    IfGeInt(Reg, i16),
+    /// Skip the next jump when `r0 == integer`.
+    IfEqInt(Reg, i16),
+    /// Skip the next jump when `r0 != integer`.
+    IfNeInt(Reg, i16),
+    /// `r0 = [r1, ...]` with a count.
+    MakeList(Reg, Reg, u16),
+    /// `r0 = (r1, ...)` with a count.
+    MakeTuple(Reg, Reg, u16),
+    /// `r0 = {r1, ...}` with a count.
+    MakeSet(Reg, Reg, u16),
+    /// `r0 = {r1: r1+1, ...}` with a pair count.
+    MakeDict(Reg, Reg, u16),
+    /// Append `r1` to the list or set in `r0`.
+    Append(Reg, Reg),
+    /// `r0[r1] = r2` for a fresh dict.
+    DictSet(Reg, Reg, Reg),
+    /// Extend the list or dict in `r0` with `r1`, used to build call arguments.
+    Extend(Reg, Reg),
+    /// `r0 = r1[r2]`
+    Index(Reg, Reg, Reg),
+    /// `r0[r1] = r2`
+    SetIndex(Reg, Reg, Reg),
+    /// `del r0[r1]`
+    DelIndex(Reg, Reg),
+    /// `r0 = slice(r1, r1+1, r1+2)`
+    MakeSlice(Reg, Reg),
+    /// `r0 = r1.name`
+    GetAttr(Reg, Reg, u16),
+    /// `r0.name = r2`
+    SetAttr(Reg, u16, Reg),
+    /// `del r0.name`
+    DelAttr(Reg, u16),
+    /// `r0 = iter(r1)`
+    GetIter(Reg, Reg),
+    /// `r1 = next(r0)` and skip the next jump, unless the iterator is finished.
+    ForIter(Reg, Reg),
+    /// Unpack `r0` into `r1...` with an exact count.
+    Unpack(Reg, Reg, u16),
+    /// `r0 = r0(r0+1, ...)` with an argument count.
+    Call(Reg, u16),
+    /// `r0 = r0.name(r0+1, ...)` with an argument count.
+    CallMethod(Reg, u16, u16),
+    /// Call with trailing keyword arguments: base, argument count, keyword name list.
+    CallKeywords(Reg, u16, u16),
+    /// `r0 = r0(*r0+1, **r0+2)`
+    CallSpread(Reg),
+    /// Return a register.
+    Return(Reg),
+    /// Return `None`.
+    ReturnNone,
+    /// `r0 = function 1` with defaults starting at `r2`.
+    MakeFunction(Reg, u16, Reg),
+    /// `r0 = class name 1` with bases starting at `r2`; the count follows in `Arity`.
+    MakeClass(Reg, u16, Reg),
+    /// Extra operand of the previous instruction.
+    Arity(u16),
+    /// Store `r2` as member `name` of the class in `r0`.
+    SetMember(Reg, u16, Reg),
+    /// `r0 = super()` for the method receiver in `r1`.
+    Super(Reg, Reg),
+    /// Protect the following code; the exception lands in the register.
+    PushHandler(Reg, u32),
+    /// Leave the innermost protected region.
     PopHandler,
-    /// Raise the exception on the stack.
-    Raise,
-    /// Import a module and push it.
-    Import(u16),
-    /// Import a name from a module and push it.
-    ImportFrom(u16, u16),
-    /// Duplicate the top of stack.
-    Dup,
-    /// Test whether the exception matches a type.
-    MatchExcept,
-    /// `locals[dst] = locals[left] + locals[right]` for integers.
-    AddLocalLocalStore(u16, u16, u16),
-    /// `locals[dst] = locals[src] + const`.
-    AddLocalConstStore(u16, u16, u16),
-    /// Push `locals[slot] < const`.
-    LtLocalConst(u16, u16),
-    /// Push `locals[slot] <= const`.
-    LeLocalConst(u16, u16),
-    /// Push `locals[slot] - const`.
-    SubLocalConst(u16, u16),
-    /// `locals[dst] = function(locals[left], locals[right])` for an int function.
-    CallInt2Store(u16, u16, u16, u16),
-    /// Wait for a pending HTTP operation.
-    Await,
+    /// Raise a register.
+    Raise(Reg),
+    /// Raise a caught exception again, keeping its origin.
+    Reraise(Reg),
+    /// Raise again outside an `except` block, which is an error.
+    RaiseNothing,
+    /// Raise `AssertionError` with the message in the register.
+    RaiseAssert(Reg),
+    /// `r0 = exception r1 matches r2`
+    MatchException(Reg, Reg, Reg),
+    /// Check a register against `types[1]`.
+    Cast(Reg, u16),
+    /// `r0 = import name`
+    Import(Reg, u16),
+    /// `r0 = from module 1 import name 2`
+    ImportFrom(Reg, u16, u16),
+    /// `r0 = format(r1, constants[2])`, through `repr` when the flag is set.
+    Format(bool, Reg, Reg, u16),
+    /// Join the text of values starting at `r1` with a count.
+    Concat(Reg, Reg, u16),
+    /// `r0 = await r1`
+    Await(Reg, Reg),
+    /// Print a REPL result unless it is `None`.
+    Echo(Reg),
 }
 
-/// One instruction plus its source span.
+/// Parameter of a compiled function.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Instr {
-    /// Opcode.
-    pub op: Op,
-    /// Source span.
-    pub span: Span,
+pub struct ParamInfo {
+    /// Name.
+    pub name: String,
+    /// How the parameter receives arguments.
+    pub kind: ParamKind,
+    /// Type checked on every call, `Any` when not annotated.
+    pub ty: Type,
+    /// Position among the stored defaults.
+    pub default: Option<u16>,
+}
+
+/// Where a closure finds a captured cell when it is created.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capture {
+    /// Cell register of the enclosing frame.
+    Local(Reg),
+    /// Captured cell of the enclosing function.
+    Free(u16),
 }
 
 /// Compiled function or module body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Chunk {
     /// Function or module name.
     pub name: String,
     /// Instructions.
-    pub code: Vec<Instr>,
+    pub code: Vec<Op>,
+    /// Source span of each instruction.
+    pub spans: Vec<Span>,
     /// Constants.
     pub constants: Vec<Constant>,
-    /// Names used by global and attribute ops.
+    /// Global, attribute, module, and class names.
     pub names: Vec<String>,
-    /// Local slot names.
-    pub locals: Vec<String>,
-    /// Parameter count.
-    pub arity: u8,
-    /// Optional parameter type tags, aligned with locals.
-    pub param_types: Vec<Option<TypeTag>>,
-    /// Optional return type.
-    pub return_type: Option<TypeTag>,
+    /// Types used by casts.
+    pub types: Vec<Type>,
+    /// Keyword name lists used by calls.
+    pub keywords: Vec<Vec<String>>,
+    /// Nested functions.
+    pub functions: Vec<Arc<Self>>,
+    /// Cells captured from the enclosing function.
+    pub captures: Vec<Capture>,
+    /// Parameters, which occupy the first registers.
+    pub params: Vec<ParamInfo>,
+    /// Registers of parameters and local variables. Temporaries follow them.
+    pub locals: u16,
+    /// Number of registers in a frame.
+    pub registers: u16,
     /// `async def` function.
     pub is_async: bool,
+    /// Source file, used for error locations.
+    pub source: Arc<SourceFile>,
 }
 
 impl Chunk {
     /// Creates an empty chunk.
     #[must_use]
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>, source: Arc<SourceFile>) -> Self {
         Self {
             name: name.into(),
             code: Vec::new(),
+            spans: Vec::new(),
             constants: Vec::new(),
             names: Vec::new(),
-            locals: Vec::new(),
-            arity: 0,
-            param_types: Vec::new(),
-            return_type: Option::None,
+            types: Vec::new(),
+            keywords: Vec::new(),
+            functions: Vec::new(),
+            captures: Vec::new(),
+            params: Vec::new(),
+            locals: 0,
+            registers: 0,
             is_async: false,
+            source,
         }
-    }
-
-    /// Adds a constant and returns its index.
-    pub fn add_constant(&mut self, constant: Constant) -> u16 {
-        if let Some(index) = self
-            .constants
-            .iter()
-            .position(|existing| existing == &constant)
-        {
-            return u16::try_from(index).unwrap_or(u16::MAX);
-        }
-        let index = self.constants.len();
-        self.constants.push(constant);
-        u16::try_from(index).unwrap_or(u16::MAX)
-    }
-
-    /// Adds a name and returns its index.
-    pub fn add_name(&mut self, name: impl Into<String>) -> u16 {
-        let name = name.into();
-        if let Some(index) = self.names.iter().position(|existing| existing == &name) {
-            return u16::try_from(index).unwrap_or(u16::MAX);
-        }
-        let index = self.names.len();
-        self.names.push(name);
-        u16::try_from(index).unwrap_or(u16::MAX)
-    }
-
-    /// Emits an instruction.
-    pub fn emit(&mut self, op: Op, span: Span) {
-        self.code.push(Instr { op, span });
     }
 }
 
-/// Compiled class descriptor.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClassDesc {
-    /// Class name.
-    pub name: String,
-    /// Base class names.
-    pub bases: Vec<String>,
-    /// Method names and function indices.
-    pub methods: Vec<(String, u16)>,
-}
-
-/// Compiled module.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ModuleBytecode {
-    /// Top-level chunk.
-    pub main: Chunk,
-    /// Nested functions.
-    pub functions: Vec<Chunk>,
-    /// Class descriptors.
-    pub classes: Vec<ClassDesc>,
-    /// Public global names and stored type names.
-    pub exports: Vec<(String, String)>,
-}
-
-/// Disassembles a module.
+/// Disassembles a module body and its functions.
 #[must_use]
-pub fn disassemble_module(module: &ModuleBytecode) -> String {
-    let mut out = disassemble_chunk(&module.main);
-    for function in &module.functions {
-        out.push('\n');
-        out.push_str(&disassemble_chunk(function));
-    }
-    out
-}
-
-/// Disassembles one chunk.
-#[must_use]
-pub fn disassemble_chunk(chunk: &Chunk) -> String {
+pub fn disassemble(chunk: &Chunk) -> String {
     let mut out = format!("== {} ==\n", chunk.name);
-    for (offset, instr) in chunk.code.iter().enumerate() {
-        let _ = std::fmt::Write::write_fmt(
-            &mut out,
-            format_args!("{offset:04} {}\n", format_op(chunk, &instr.op)),
-        );
+    for (offset, op) in chunk.code.iter().enumerate() {
+        let _ = writeln!(out, "{offset:04} {}", describe(chunk, *op));
+    }
+    for function in &chunk.functions {
+        out.push('\n');
+        out.push_str(&disassemble(function));
     }
     out
 }
 
-fn format_op(chunk: &Chunk, op: &Op) -> String {
-    match op {
-        Op::Constant(index) => format!("CONSTANT {index} ({})", format_const(chunk, *index)),
-        Op::LoadLocal(slot) => format!("LOAD_LOCAL {slot} ({})", local_name(chunk, *slot)),
-        Op::StoreLocal(slot) => format!("STORE_LOCAL {slot} ({})", local_name(chunk, *slot)),
-        Op::LoadGlobal(index) => format!("LOAD_GLOBAL {index} ({})", name_at(chunk, *index)),
-        Op::StoreGlobal(index) => format!("STORE_GLOBAL {index} ({})", name_at(chunk, *index)),
-        Op::Cast(tag) => format!("CAST {}", tag.name()),
-        Op::Pop => "POP".to_string(),
-        Op::Plus => "PLUS".to_string(),
-        Op::Neg => "NEG".to_string(),
-        Op::Not => "NOT".to_string(),
-        Op::Add => "ADD".to_string(),
-        Op::Sub => "SUB".to_string(),
-        Op::Mul => "MUL".to_string(),
-        Op::Div => "DIV".to_string(),
-        Op::FloorDiv => "FLOOR_DIV".to_string(),
-        Op::Mod => "MOD".to_string(),
-        Op::Eq => "EQ".to_string(),
-        Op::NotEq => "NOT_EQ".to_string(),
-        Op::Lt => "LT".to_string(),
-        Op::LtEq => "LT_EQ".to_string(),
-        Op::Gt => "GT".to_string(),
-        Op::GtEq => "GT_EQ".to_string(),
-        Op::Jump(offset) => format!("JUMP {offset}"),
-        Op::JumpIfFalse(offset) => format!("JUMP_IF_FALSE {offset}"),
-        Op::JumpIfTrue(offset) => format!("JUMP_IF_TRUE {offset}"),
-        Op::PopJumpIfFalse(offset) => format!("POP_JUMP_IF_FALSE {offset}"),
-        Op::Loop(target) => format!("LOOP {target}"),
-        Op::Call(argc) => format!("CALL {argc}"),
-        Op::Return => "RETURN".to_string(),
-        Op::MakeList(count) => format!("MAKE_LIST {count}"),
-        Op::Index => "INDEX".to_string(),
-        Op::GetAttr(index) => format!("GET_ATTR {index} ({})", name_at(chunk, *index)),
-        Op::GetIter => "GET_ITER".to_string(),
-        Op::ForIter(offset) => format!("FOR_ITER {offset}"),
-        Op::MakeDict(count) => format!("MAKE_DICT {count}"),
-        Op::SetAttr(index) => format!("SET_ATTR {index} ({})", name_at(chunk, *index)),
-        Op::SetIndex => "SET_INDEX".to_string(),
-        Op::Contains => "CONTAINS".to_string(),
-        Op::MakeClass(index) => format!("MAKE_CLASS {index}"),
-        Op::StoreConst(index) => format!("STORE_CONST {index} ({})", name_at(chunk, *index)),
-        Op::StoreConstLocal(slot) => {
-            format!("STORE_CONST_LOCAL {slot} ({})", local_name(chunk, *slot))
+fn describe(chunk: &Chunk, op: Op) -> String {
+    let text = format!("{op:?}");
+    let (name, operands) = text.split_once('(').unwrap_or((&text, ""));
+    let operands = operands.trim_end_matches(')').replace(',', "");
+    let name_at = |index: u16| chunk.names.get(usize::from(index)).cloned();
+    let note = match op {
+        Op::LoadConst(_, index) => chunk.constants.get(usize::from(index)).map(constant_text),
+        Op::LoadGlobal(_, index) | Op::StoreGlobal(_, index) => {
+            chunk.names.get(index as usize).cloned()
         }
-        Op::PushHandler(offset) => format!("PUSH_HANDLER {offset}"),
-        Op::PopHandler => "POP_HANDLER".to_string(),
-        Op::Raise => "RAISE".to_string(),
-        Op::Import(index) => format!("IMPORT {index} ({})", name_at(chunk, *index)),
-        Op::ImportFrom(module, name) => format!(
-            "IMPORT_FROM {} ({}) . {} ({})",
-            module,
-            name_at(chunk, *module),
-            name,
-            name_at(chunk, *name)
-        ),
-        Op::Dup => "DUP".to_string(),
-        Op::MatchExcept => "MATCH_EXCEPT".to_string(),
-        Op::AddLocalLocalStore(dst, left, right) => {
-            format!("ADD_LOCAL_LOCAL_STORE {dst} {left} {right}")
-        }
-        Op::AddLocalConstStore(dst, src, constant) => {
-            format!("ADD_LOCAL_CONST_STORE {dst} {src} {constant}")
-        }
-        Op::LtLocalConst(slot, constant) => format!("LT_LOCAL_CONST {slot} {constant}"),
-        Op::LeLocalConst(slot, constant) => format!("LE_LOCAL_CONST {slot} {constant}"),
-        Op::SubLocalConst(slot, constant) => format!("SUB_LOCAL_CONST {slot} {constant}"),
-        Op::CallInt2Store(dst, function, left, right) => {
-            format!("CALL_INT2_STORE {dst} {function} {left} {right}")
-        }
-        Op::Await => "AWAIT".to_string(),
+        Op::GetAttr(_, _, index)
+        | Op::SetAttr(_, index, _)
+        | Op::SetMember(_, index, _)
+        | Op::DelAttr(_, index)
+        | Op::CallMethod(_, index, _)
+        | Op::CheckLocal(_, index)
+        | Op::MakeClass(_, index, _)
+        | Op::Import(_, index)
+        | Op::ImportFrom(_, _, index) => name_at(index),
+        Op::MakeFunction(_, index, _) => chunk
+            .functions
+            .get(usize::from(index))
+            .map(|function| function.name.clone()),
+        Op::Cast(_, index) => chunk
+            .types
+            .get(usize::from(index))
+            .map(|ty| ty.name().to_string()),
+        Op::CallKeywords(_, _, index) => chunk
+            .keywords
+            .get(usize::from(index))
+            .map(|names| names.join(" ")),
+        _ => None,
+    };
+    let mut line = name.to_string();
+    if !operands.is_empty() {
+        line.push(' ');
+        line.push_str(&operands);
+    }
+    if let Some(note) = note {
+        let _ = write!(line, " ; {note}");
+    }
+    line
+}
+
+fn constant_text(constant: &Constant) -> String {
+    match constant {
+        Constant::None => "None".to_string(),
+        Constant::Bool(true) => "True".to_string(),
+        Constant::Bool(false) => "False".to_string(),
+        Constant::Int(value) => value.to_string(),
+        Constant::BigInt(value) => value.clone(),
+        Constant::Float(value) => value.to_string(),
+        Constant::String(value) => format!("{value:?}"),
     }
 }
 
-fn format_const(chunk: &Chunk, index: u16) -> String {
-    match chunk.constants.get(index as usize) {
-        Some(Constant::Int(value)) => value.to_string(),
-        Some(Constant::Float(value)) => value.to_string(),
-        Some(Constant::String(value)) => format!("\"{value}\""),
-        Some(Constant::Bool(value)) => value.to_string(),
-        Some(Constant::None) => "None".to_string(),
-        Some(Constant::Function(index)) => format!("<fn {index}>"),
-        Option::None => "<invalid>".to_string(),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instructions_stay_compact() {
+        assert_eq!(size_of::<Op>(), 8);
     }
-}
-
-fn name_at(chunk: &Chunk, index: u16) -> &str {
-    chunk
-        .names
-        .get(index as usize)
-        .map_or("<invalid>", String::as_str)
-}
-
-fn local_name(chunk: &Chunk, slot: u16) -> &str {
-    chunk
-        .locals
-        .get(slot as usize)
-        .map_or("<invalid>", String::as_str)
 }

@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0306] Error: expected `int`, found `str`
+   ╭─[ param_mismatch.rspy:4:7 ]
+   │
+ 4 │ print(add(value))
+   │       ─────┬────  
+   │            ╰────── expected `int`, found `str`
+───╯

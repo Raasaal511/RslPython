@@ -1,0 +1,95 @@
+# fibshape_n-3
+6
+# break_in_while
+3
+# continue_in_while
+52
+# return_in_while
+found
+# call_in_while
+6.0
+# float_while
+3
+# two_local_call
+Ada L
+# two_local_call_eligible_str
+AdaL
+# int_overflow
+9223372036854775808
+# big_mul
+15511210043330985984000000
+# sub_precision
+9007199254740993
+# neg_mod
+2
+-4
+# float_str
+1.0
+5.0
+# list_repr
+['a']
+# nested_def
+5
+# len_unicode
+6
+# exc_in_while
+x
+x
+x
+# return_in_try_then_raise
+1
+caught
+# finally_return
+cleanup
+1
+# func_sees_global_change
+2
+3
+# recursion_deep
+900
+# recursion_overflow
+RecursionError
+# bool_arith
+2
+# chained_cmp
+True
+# aug_assign
+2
+# fstring
+n=3
+# tuple_unpack
+1
+# lambda
+2
+# listcomp
+[0, 2, 4]
+# kwargs
+3
+# slice
+el
+# str_methods
+['a', 'b']
+# with
+1
+# custom_exc
+ok
+# not_in
+True
+# is_none
+True
+# pow
+1024
+# set
+2
+# isinstance_int
+True
+# decorator
+1
+# redefine_func
+2
+# func_reassign
+2
+# undefined_local
+NameError
+# multi_line_call
+1 2

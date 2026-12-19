@@ -60,11 +60,47 @@ pub enum StmtKind {
     },
     /// For loop.
     For {
-        /// Loop variable.
-        name: String,
+        /// Loop target: a name or a tuple of targets.
+        target: Expr,
         /// Iterable expression.
         iter: Expr,
         /// Loop body.
+        body: Vec<Stmt>,
+    },
+    /// Chained or unpacking assignment, such as `a, b = pair` or `a = b = 1`.
+    Unpack {
+        /// Targets, left to right.
+        targets: Vec<Expr>,
+        /// Assigned value.
+        value: Expr,
+    },
+    /// Augmented assignment, such as `x += 1`.
+    AugAssign {
+        /// Target name, attribute, or index.
+        target: Expr,
+        /// Operator.
+        op: BinaryOp,
+        /// Right operand.
+        value: Expr,
+    },
+    /// `del` of indexes or attributes.
+    Delete(Vec<Expr>),
+    /// `assert` with an optional message.
+    Assert {
+        /// Checked condition.
+        condition: Expr,
+        /// Optional message.
+        message: Option<Expr>,
+    },
+    /// `global` declaration.
+    Global(Vec<String>),
+    /// `nonlocal` declaration.
+    Nonlocal(Vec<String>),
+    /// `with` statement.
+    With {
+        /// Context managers and optional targets.
+        items: Vec<(Expr, Option<Expr>)>,
+        /// Protected body.
         body: Vec<Stmt>,
     },
     /// Assignment to an attribute.
@@ -106,6 +142,8 @@ pub enum StmtKind {
         body: Vec<Stmt>,
         /// Exception handlers.
         handlers: Vec<ExceptHandler>,
+        /// Body that runs when no exception was raised.
+        else_body: Vec<Stmt>,
         /// Optional `finally` body.
         finally_body: Vec<Stmt>,
     },
@@ -130,8 +168,8 @@ pub enum StmtKind {
 /// `except` handler.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExceptHandler {
-    /// Exception type name, if specified.
-    pub type_name: Option<String>,
+    /// Exception type expression, if specified.
+    pub kind: Option<Expr>,
     /// Optional bound name.
     pub alias: Option<String>,
     /// Handler body.
@@ -145,10 +183,12 @@ pub struct ExceptHandler {
 pub struct ClassDef {
     /// Class name.
     pub name: String,
-    /// Base class names.
-    pub bases: Vec<String>,
+    /// Base class expressions.
+    pub bases: Vec<Expr>,
     /// Class body.
     pub body: Vec<Stmt>,
+    /// Decorators, outermost first.
+    pub decorators: Vec<Expr>,
     /// Span covering the definition.
     pub span: Span,
 }
@@ -168,15 +208,34 @@ pub struct FunctionDef {
     pub span: Span,
     /// `async def` function.
     pub is_async: bool,
+    /// Decorators, outermost first.
+    pub decorators: Vec<Expr>,
+}
+
+/// How a parameter receives arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParamKind {
+    /// Positional or keyword.
+    Normal,
+    /// Keyword only, declared after `*`.
+    KeywordOnly,
+    /// `*args`.
+    Star,
+    /// `**kwargs`.
+    DoubleStar,
 }
 
 /// Function parameter.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Param {
     /// Parameter name.
     pub name: String,
     /// Optional strict type.
     pub annotation: Option<TypeExpr>,
+    /// Optional default value.
+    pub default: Option<Expr>,
+    /// How the parameter receives arguments.
+    pub kind: ParamKind,
     /// Span covering the parameter.
     pub span: Span,
 }
@@ -204,6 +263,8 @@ pub struct Expr {
 pub enum ExprKind {
     /// Integer literal.
     Int(i64),
+    /// Integer literal that does not fit 64 bits, as decimal text.
+    BigInt(String),
     /// Float literal.
     Float(f64),
     /// String literal.
@@ -248,8 +309,57 @@ pub enum ExprKind {
         /// Callee.
         callee: Box<Expr>,
         /// Arguments.
-        args: Vec<Expr>,
+        args: Vec<Arg>,
     },
+    /// Tuple literal.
+    Tuple(Vec<Expr>),
+    /// Set literal.
+    Set(Vec<Expr>),
+    /// Slice used as an index.
+    Slice {
+        /// Start.
+        lower: Option<Box<Expr>>,
+        /// Stop.
+        upper: Option<Box<Expr>>,
+        /// Step.
+        step: Option<Box<Expr>>,
+    },
+    /// `lambda` expression.
+    Lambda {
+        /// Parameters.
+        params: Vec<Param>,
+        /// Result expression.
+        body: Box<Expr>,
+    },
+    /// `then if condition else otherwise`.
+    IfElse {
+        /// Condition.
+        condition: Box<Expr>,
+        /// Value when true.
+        then: Box<Expr>,
+        /// Value when false.
+        otherwise: Box<Expr>,
+    },
+    /// Comprehension.
+    Comprehension {
+        /// Produced container.
+        kind: ComprehensionKind,
+        /// Element, or key for a dict.
+        element: Box<Expr>,
+        /// Value for a dict.
+        value: Option<Box<Expr>>,
+        /// `for` clauses.
+        clauses: Vec<Clause>,
+    },
+    /// Chained comparison, such as `1 < x < 3`.
+    Chain {
+        /// First operand.
+        first: Box<Expr>,
+        /// Following operators and operands.
+        rest: Vec<(BinaryOp, Expr)>,
+    },
+    /// f-string.
+    Format(Vec<FormatPart>),
     /// Index expression.
     Index {
         /// Target.
@@ -268,6 +378,70 @@ pub enum ExprKind {
     Await(Box<Expr>),
 }
 
+/// Call argument.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Arg {
+    /// Positional.
+    Positional(Expr),
+    /// `name=value`.
+    Keyword(String, Expr),
+    /// `*values`.
+    Star(Expr),
+    /// `**mapping`.
+    DoubleStar(Expr),
+}
+
+impl Arg {
+    /// Returns the argument expression.
+    #[must_use]
+    pub const fn expr(&self) -> &Expr {
+        match self {
+            Self::Positional(expr)
+            | Self::Keyword(_, expr)
+            | Self::Star(expr)
+            | Self::DoubleStar(expr) => expr,
+        }
+    }
+}
+
+/// Container built by a comprehension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComprehensionKind {
+    /// `[...]`, and also `(...)` because generators are evaluated eagerly.
+    List,
+    /// `{...}`
+    Set,
+    /// `{k: v ...}`
+    Dict,
+}
+
+/// One `for` clause of a comprehension.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clause {
+    /// Loop target.
+    pub target: Expr,
+    /// Iterable.
+    pub iter: Expr,
+    /// `if` filters.
+    pub filters: Vec<Expr>,
+}
+
+/// Piece of an f-string.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FormatPart {
+    /// Literal text.
+    Text(String),
+    /// Interpolated value.
+    Value {
+        /// Expression.
+        expr: Expr,
+        /// `!r` was used.
+        repr: bool,
+        /// Format specification after `:`.
+        spec: String,
+    },
+}
+
 /// Unary operators.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnaryOp {
@@ -277,6 +451,8 @@ pub enum UnaryOp {
     Minus,
     /// `not`
     Not,
+    /// `~`
+    Invert,
 }
 
 /// Binary operators.
@@ -308,6 +484,73 @@ pub enum BinaryOp {
     GtEq,
     /// `in`
     In,
+    /// `not in`
+    NotIn,
+    /// `is`
+    Is,
+    /// `is not`
+    IsNot,
+    /// `**`
+    Pow,
+    /// `&`
+    BitAnd,
+    /// `|`
+    BitOr,
+    /// `^`
+    BitXor,
+    /// `<<`
+    Shl,
+    /// `>>`
+    Shr,
+}
+
+impl BinaryOp {
+    /// Source text of the operator.
+    #[must_use]
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::FloorDiv => "//",
+            Self::Mod => "%",
+            Self::Eq => "==",
+            Self::NotEq => "!=",
+            Self::Lt => "<",
+            Self::LtEq => "<=",
+            Self::Gt => ">",
+            Self::GtEq => ">=",
+            Self::In => "in",
+            Self::NotIn => "not in",
+            Self::Is => "is",
+            Self::IsNot => "is not",
+            Self::Pow => "**",
+            Self::BitAnd => "&",
+            Self::BitOr => "|",
+            Self::BitXor => "^",
+            Self::Shl => "<<",
+            Self::Shr => ">>",
+        }
+    }
+
+    /// Returns true for operators that produce a bool.
+    #[must_use]
+    pub const fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            Self::Eq
+                | Self::NotEq
+                | Self::Lt
+                | Self::LtEq
+                | Self::Gt
+                | Self::GtEq
+                | Self::In
+                | Self::NotIn
+                | Self::Is
+                | Self::IsNot
+        )
+    }
 }
 
 /// Short-circuit logical operators.
@@ -335,74 +578,140 @@ fn dump_stmts(stmts: &[Stmt], indent: usize, out: &mut String) {
     }
 }
 
+fn line(out: &mut String, indent: usize, text: &str) {
+    out.push_str(&"  ".repeat(indent));
+    out.push_str(text);
+    out.push('\n');
+}
+
+fn typed_name(name: &str, annotation: Option<&TypeExpr>) -> String {
+    annotation.map_or_else(
+        || name.to_string(),
+        |annotation| format!("{name}: {}", annotation.name),
+    )
+}
+
+fn params_text(params: &[Param]) -> String {
+    let texts: Vec<String> = params
+        .iter()
+        .map(|param| {
+            let prefix = match param.kind {
+                ParamKind::Star => "*",
+                ParamKind::DoubleStar => "**",
+                ParamKind::Normal | ParamKind::KeywordOnly => "",
+            };
+            let mut text = format!(
+                "{prefix}{}",
+                typed_name(&param.name, param.annotation.as_ref())
+            );
+            if let Some(default) = &param.default {
+                text.push_str(" = ");
+                text.push_str(&expr_text(default));
+            }
+            text
+        })
+        .collect();
+    texts.join(", ")
+}
+
 fn dump_stmt(stmt: &Stmt, indent: usize, out: &mut String) {
-    let pad = "  ".repeat(indent);
-    match &stmt.kind {
-        StmtKind::Expr(expr) => {
-            out.push_str(&pad);
-            out.push_str("Expr ");
-            dump_expr(expr, out);
-            out.push('\n');
-        }
+    let text = match &stmt.kind {
+        StmtKind::Expr(expr) => format!("Expr {}", expr_text(expr)),
         StmtKind::Assign {
             name,
             annotation,
             value,
-        } => {
-            out.push_str(&pad);
-            out.push_str("Assign ");
-            out.push_str(name);
-            if let Some(annotation) = annotation {
-                out.push_str(": ");
-                out.push_str(&annotation.name);
+        } => format!(
+            "Assign {} = {}",
+            typed_name(name, annotation.as_ref()),
+            expr_text(value)
+        ),
+        StmtKind::Const {
+            name,
+            annotation,
+            value,
+        } => format!(
+            "Const {} = {}",
+            typed_name(name, annotation.as_ref()),
+            expr_text(value)
+        ),
+        StmtKind::Unpack { targets, value } => {
+            let mut text = "Unpack".to_string();
+            for target in targets {
+                text.push(' ');
+                text.push_str(&expr_text(target));
+                text.push_str(" =");
             }
-            out.push_str(" = ");
-            dump_expr(value, out);
-            out.push('\n');
+            format!("{text} {}", expr_text(value))
+        }
+        StmtKind::AugAssign { target, op, value } => format!(
+            "AugAssign {} {}= {}",
+            expr_text(target),
+            op.symbol(),
+            expr_text(value)
+        ),
+        StmtKind::Delete(targets) => format!("Delete {}", list_text(targets)),
+        StmtKind::Assert { condition, .. } => format!("Assert {}", expr_text(condition)),
+        StmtKind::Global(names) => format!("Global {}", names.join(", ")),
+        StmtKind::Nonlocal(names) => format!("Nonlocal {}", names.join(", ")),
+        StmtKind::AssignAttr {
+            target,
+            name,
+            value,
+        } => format!(
+            "AssignAttr {}.{name} = {}",
+            expr_text(target),
+            expr_text(value)
+        ),
+        StmtKind::AssignIndex {
+            target,
+            index,
+            value,
+        } => format!(
+            "AssignIndex {}[{}] = {}",
+            expr_text(target),
+            expr_text(index),
+            expr_text(value)
+        ),
+        StmtKind::Return(value) => optional("Return", value.as_ref()),
+        StmtKind::Raise(value) => optional("Raise", value.as_ref()),
+        StmtKind::Pass => "Pass".to_string(),
+        StmtKind::Break => "Break".to_string(),
+        StmtKind::Continue => "Continue".to_string(),
+        StmtKind::Import { module, alias } => {
+            format!("Import {}", aliased(module, alias.as_deref()))
+        }
+        StmtKind::ImportFrom { module, names } => {
+            let names: Vec<String> = names
+                .iter()
+                .map(|(name, alias)| aliased(name, alias.as_deref()))
+                .collect();
+            format!("ImportFrom {module} import {}", names.join(", "))
         }
         StmtKind::Class(class) => {
-            out.push_str(&pad);
-            out.push_str("Class ");
-            out.push_str(&class.name);
-            if !class.bases.is_empty() {
-                out.push('(');
-                out.push_str(&class.bases.join(", "));
-                out.push(')');
-            }
-            out.push('\n');
-            dump_stmts(&class.body, indent + 1, out);
+            let bases = if class.bases.is_empty() {
+                String::new()
+            } else {
+                format!("({})", list_text(&class.bases))
+            };
+            line(out, indent, &format!("Class {}{bases}", class.name));
+            return dump_stmts(&class.body, indent + 1, out);
         }
         StmtKind::Function(function) => {
-            out.push_str(&pad);
-            out.push_str("Function ");
-            out.push_str(&function.name);
-            out.push('(');
-            for (index, param) in function.params.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&param.name);
-                if let Some(annotation) = &param.annotation {
-                    out.push_str(": ");
-                    out.push_str(&annotation.name);
-                }
-            }
-            out.push(')');
-            if let Some(return_type) = &function.return_type {
-                out.push_str(" -> ");
-                out.push_str(&return_type.name);
-            }
-            out.push('\n');
-            dump_stmts(&function.body, indent + 1, out);
-        }
-        StmtKind::Return(value) => {
-            out.push_str(&pad);
-            out.push_str("Return");
-            if let Some(value) = value {
-                out.push(' ');
-                dump_expr(value, out);
-            }
-            out.push('\n');
+            let returns = function
+                .return_type
+                .as_ref()
+                .map_or_else(String::new, |ty| format!(" -> {}", ty.name));
+            line(
+                out,
+                indent,
+                &format!(
+                    "Function {}({}){returns}",
+                    function.name,
+                    params_text(&function.params)
+                ),
+            );
+            return dump_stmts(&function.body, indent + 1, out);
         }
         StmtKind::If {
             condition,
@@ -410,263 +719,188 @@ fn dump_stmt(stmt: &Stmt, indent: usize, out: &mut String) {
             elifs,
             else_body,
         } => {
-            out.push_str(&pad);
-            out.push_str("If ");
-            dump_expr(condition, out);
-            out.push('\n');
+            line(out, indent, &format!("If {}", expr_text(condition)));
             dump_stmts(then_body, indent + 1, out);
-            for (elif_cond, elif_body) in elifs {
-                out.push_str(&pad);
-                out.push_str("Elif ");
-                dump_expr(elif_cond, out);
-                out.push('\n');
-                dump_stmts(elif_body, indent + 1, out);
+            for (condition, body) in elifs {
+                line(out, indent, &format!("Elif {}", expr_text(condition)));
+                dump_stmts(body, indent + 1, out);
             }
-            if !else_body.is_empty() {
-                out.push_str(&pad);
-                out.push_str("Else\n");
-                dump_stmts(else_body, indent + 1, out);
-            }
+            return dump_section("Else", else_body, indent, out);
         }
         StmtKind::While { condition, body } => {
-            out.push_str(&pad);
-            out.push_str("While ");
-            dump_expr(condition, out);
-            out.push('\n');
-            dump_stmts(body, indent + 1, out);
+            line(out, indent, &format!("While {}", expr_text(condition)));
+            return dump_stmts(body, indent + 1, out);
         }
-        StmtKind::For { name, iter, body } => {
-            out.push_str(&pad);
-            out.push_str("For ");
-            out.push_str(name);
-            out.push_str(" in ");
-            dump_expr(iter, out);
-            out.push('\n');
-            dump_stmts(body, indent + 1, out);
+        StmtKind::For { target, iter, body } => {
+            line(
+                out,
+                indent,
+                &format!("For {} in {}", expr_text(target), expr_text(iter)),
+            );
+            return dump_stmts(body, indent + 1, out);
         }
-        StmtKind::AssignAttr {
-            target,
-            name,
-            value,
-        } => {
-            out.push_str(&pad);
-            out.push_str("AssignAttr ");
-            dump_expr(target, out);
-            out.push('.');
-            out.push_str(name);
-            out.push_str(" = ");
-            dump_expr(value, out);
-            out.push('\n');
-        }
-        StmtKind::AssignIndex {
-            target,
-            index,
-            value,
-        } => {
-            out.push_str(&pad);
-            out.push_str("AssignIndex ");
-            dump_expr(target, out);
-            out.push('[');
-            dump_expr(index, out);
-            out.push_str("] = ");
-            dump_expr(value, out);
-            out.push('\n');
-        }
-        StmtKind::Pass => {
-            out.push_str(&pad);
-            out.push_str("Pass\n");
-        }
-        StmtKind::Break => {
-            out.push_str(&pad);
-            out.push_str("Break\n");
-        }
-        StmtKind::Continue => {
-            out.push_str(&pad);
-            out.push_str("Continue\n");
-        }
-        StmtKind::Const {
-            name,
-            annotation,
-            value,
-        } => {
-            out.push_str(&pad);
-            out.push_str("Const ");
-            out.push_str(name);
-            if let Some(annotation) = annotation {
-                out.push_str(": ");
-                out.push_str(&annotation.name);
-            }
-            out.push_str(" = ");
-            dump_expr(value, out);
-            out.push('\n');
+        StmtKind::With { items, body } => {
+            let managers: Vec<String> = items.iter().map(|(expr, _)| expr_text(expr)).collect();
+            line(out, indent, &format!("With {}", managers.join(", ")));
+            return dump_stmts(body, indent + 1, out);
         }
         StmtKind::Try {
             body,
             handlers,
+            else_body,
             finally_body,
         } => {
-            out.push_str(&pad);
-            out.push_str("Try\n");
+            line(out, indent, "Try");
             dump_stmts(body, indent + 1, out);
             for handler in handlers {
-                out.push_str(&pad);
-                out.push_str("Except");
-                if let Some(type_name) = &handler.type_name {
-                    out.push(' ');
-                    out.push_str(type_name);
-                }
-                out.push('\n');
+                line(out, indent, &optional("Except", handler.kind.as_ref()));
                 dump_stmts(&handler.body, indent + 1, out);
             }
-            if !finally_body.is_empty() {
-                out.push_str(&pad);
-                out.push_str("Finally\n");
-                dump_stmts(finally_body, indent + 1, out);
-            }
+            dump_section("Else", else_body, indent, out);
+            return dump_section("Finally", finally_body, indent, out);
         }
-        StmtKind::Raise(value) => {
-            out.push_str(&pad);
-            out.push_str("Raise");
-            if let Some(value) = value {
-                out.push(' ');
-                dump_expr(value, out);
-            }
-            out.push('\n');
-        }
-        StmtKind::Import { module, alias } => {
-            out.push_str(&pad);
-            out.push_str("Import ");
-            out.push_str(module);
-            if let Some(alias) = alias {
-                out.push_str(" as ");
-                out.push_str(alias);
-            }
-            out.push('\n');
-        }
-        StmtKind::ImportFrom { module, names } => {
-            out.push_str(&pad);
-            out.push_str("ImportFrom ");
-            out.push_str(module);
-            out.push_str(" import ");
-            for (index, (name, alias)) in names.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(name);
-                if let Some(alias) = alias {
-                    out.push_str(" as ");
-                    out.push_str(alias);
-                }
-            }
-            out.push('\n');
-        }
+    };
+    line(out, indent, &text);
+}
+
+fn dump_section(title: &str, body: &[Stmt], indent: usize, out: &mut String) {
+    if !body.is_empty() {
+        line(out, indent, title);
+        dump_stmts(body, indent + 1, out);
     }
 }
 
-fn dump_expr(expr: &Expr, out: &mut String) {
+fn optional(title: &str, value: Option<&Expr>) -> String {
+    value.map_or_else(
+        || title.to_string(),
+        |value| format!("{title} {}", expr_text(value)),
+    )
+}
+
+fn aliased(name: &str, alias: Option<&str>) -> String {
+    alias.map_or_else(|| name.to_string(), |alias| format!("{name} as {alias}"))
+}
+
+fn list_text(items: &[Expr]) -> String {
+    items.iter().map(expr_text).collect::<Vec<_>>().join(", ")
+}
+
+fn slice_bound(bound: Option<&Expr>) -> String {
+    bound.map_or_else(String::new, expr_text)
+}
+
+fn expr_text(expr: &Expr) -> String {
     match &expr.kind {
-        ExprKind::Int(value) => out.push_str(&value.to_string()),
-        ExprKind::Float(value) => out.push_str(&value.to_string()),
-        ExprKind::String(value) => {
-            out.push('"');
-            out.push_str(value);
-            out.push('"');
-        }
-        ExprKind::Bool(value) => out.push_str(if *value { "True" } else { "False" }),
-        ExprKind::None => out.push_str("None"),
-        ExprKind::Name(name) => out.push_str(name),
+        ExprKind::Int(value) => value.to_string(),
+        ExprKind::BigInt(value) => value.clone(),
+        ExprKind::Float(value) => value.to_string(),
+        ExprKind::String(value) => format!("\"{value}\""),
+        ExprKind::Bool(value) => if *value { "True" } else { "False" }.to_string(),
+        ExprKind::None => "None".to_string(),
+        ExprKind::Name(name) => name.clone(),
         ExprKind::Dict(pairs) => {
-            out.push('{');
-            for (index, (key, value)) in pairs.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                dump_expr(key, out);
-                out.push_str(": ");
-                dump_expr(value, out);
-            }
-            out.push('}');
+            let pairs: Vec<String> = pairs
+                .iter()
+                .map(|(key, value)| format!("{}: {}", expr_text(key), expr_text(value)))
+                .collect();
+            format!("{{{}}}", pairs.join(", "))
         }
-        ExprKind::List(items) => {
-            out.push('[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                dump_expr(item, out);
+        ExprKind::List(items) => format!("[{}]", list_text(items)),
+        ExprKind::Set(items) => format!("{{{}}}", list_text(items)),
+        ExprKind::Tuple(items) => format!("({},)", list_text(items)),
+        ExprKind::Slice { lower, upper, step } => format!(
+            "{}:{}:{}",
+            slice_bound(lower.as_deref()),
+            slice_bound(upper.as_deref()),
+            slice_bound(step.as_deref())
+        ),
+        ExprKind::Lambda { params, body } => {
+            format!("(lambda {}: {})", params_text(params), expr_text(body))
+        }
+        ExprKind::IfElse {
+            condition,
+            then,
+            otherwise,
+        } => format!(
+            "({} if {} else {})",
+            expr_text(then),
+            expr_text(condition),
+            expr_text(otherwise)
+        ),
+        ExprKind::Comprehension {
+            element,
+            value,
+            clauses,
+            ..
+        } => {
+            let mut text = expr_text(element);
+            if let Some(value) = value {
+                text = format!("{text}: {}", expr_text(value));
             }
-            out.push(']');
+            for clause in clauses {
+                text = format!(
+                    "{text} for {} in {}",
+                    expr_text(&clause.target),
+                    expr_text(&clause.iter)
+                );
+                for filter in &clause.filters {
+                    text = format!("{text} if {}", expr_text(filter));
+                }
+            }
+            format!("[{text}]")
+        }
+        ExprKind::Chain { first, rest } => {
+            let mut text = expr_text(first);
+            for (op, operand) in rest {
+                text = format!("{text} {} {}", op.symbol(), expr_text(operand));
+            }
+            format!("({text})")
+        }
+        ExprKind::Format(parts) => {
+            let parts: Vec<String> = parts
+                .iter()
+                .map(|part| match part {
+                    FormatPart::Text(text) => text.clone(),
+                    FormatPart::Value { expr, .. } => format!("{{{}}}", expr_text(expr)),
+                })
+                .collect();
+            format!("f\"{}\"", parts.concat())
         }
         ExprKind::Unary { op, expr } => {
-            out.push('(');
-            out.push_str(match op {
+            let symbol = match op {
                 UnaryOp::Plus => "+",
                 UnaryOp::Minus => "-",
                 UnaryOp::Not => "not ",
-            });
-            dump_expr(expr, out);
-            out.push(')');
+                UnaryOp::Invert => "~",
+            };
+            format!("({symbol}{})", expr_text(expr))
         }
         ExprKind::Binary { left, op, right } => {
-            out.push('(');
-            dump_expr(left, out);
-            out.push(' ');
-            out.push_str(match op {
-                BinaryOp::Add => "+",
-                BinaryOp::Sub => "-",
-                BinaryOp::Mul => "*",
-                BinaryOp::Div => "/",
-                BinaryOp::FloorDiv => "//",
-                BinaryOp::Mod => "%",
-                BinaryOp::Eq => "==",
-                BinaryOp::NotEq => "!=",
-                BinaryOp::Lt => "<",
-                BinaryOp::LtEq => "<=",
-                BinaryOp::Gt => ">",
-                BinaryOp::GtEq => ">=",
-                BinaryOp::In => "in",
-            });
-            out.push(' ');
-            dump_expr(right, out);
-            out.push(')');
+            format!("({} {} {})", expr_text(left), op.symbol(), expr_text(right))
         }
         ExprKind::Logical { left, op, right } => {
-            out.push('(');
-            dump_expr(left, out);
-            out.push(' ');
-            out.push_str(match op {
+            let symbol = match op {
                 LogicalOp::And => "and",
                 LogicalOp::Or => "or",
-            });
-            out.push(' ');
-            dump_expr(right, out);
-            out.push(')');
+            };
+            format!("({} {symbol} {})", expr_text(left), expr_text(right))
         }
         ExprKind::Call { callee, args } => {
-            dump_expr(callee, out);
-            out.push('(');
-            for (index, arg) in args.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                dump_expr(arg, out);
-            }
-            out.push(')');
+            let args: Vec<String> = args
+                .iter()
+                .map(|arg| match arg {
+                    Arg::Positional(expr) => expr_text(expr),
+                    Arg::Keyword(name, expr) => format!("{name}={}", expr_text(expr)),
+                    Arg::Star(expr) => format!("*{}", expr_text(expr)),
+                    Arg::DoubleStar(expr) => format!("**{}", expr_text(expr)),
+                })
+                .collect();
+            format!("{}({})", expr_text(callee), args.join(", "))
         }
         ExprKind::Index { target, index } => {
-            dump_expr(target, out);
-            out.push('[');
-            dump_expr(index, out);
-            out.push(']');
+            format!("{}[{}]", expr_text(target), expr_text(index))
         }
-        ExprKind::Attr { target, name } => {
-            dump_expr(target, out);
-            out.push('.');
-            out.push_str(name);
-        }
-        ExprKind::Await(inner) => {
-            out.push_str("await ");
-            dump_expr(inner, out);
-        }
+        ExprKind::Attr { target, name } => format!("{}.{name}", expr_text(target)),
+        ExprKind::Await(inner) => format!("await {}", expr_text(inner)),
     }
 }

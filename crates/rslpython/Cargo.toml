@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+mimalloc = { version = "0.1", default-features = false }
 rsl_bytecode.workspace = true
 rsl_compiler.workspace = true
 rsl_diagnostics.workspace = true

@@ -1,0 +1,11 @@
+{'z': 1, 'a': [1.5, True, None, 'Привет'], 'n': 1000.0}
+{"z": 1, "a": [1.5, true, null, "Привет"], "n": 1000.0}
+{
+  "a": [
+    1,
+    {}
+  ],
+  "b": []
+}
+invalid
+value is nested too deeply or contains itself

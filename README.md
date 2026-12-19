@@ -19,9 +19,11 @@ The project is a teaching runtime, not a CPython replacement. The first release 
 CPython annotations are documentation. RslPython makes them enforceable without inventing a new keyword. That gives the language two modes in one syntax:
 
 - unannotated code stays flexible
-- annotated code is checked by `rslpython check` and again by the VM
+- annotated code is checked by `rslpython --check` and again at runtime
 
-Ordinary single-thread benches are meant to be at least as fast as CPython 3.12. Typed versions of those benches are meant to be at least twice as fast. Parallel work is explicit and stays off unless the program asks for it.
+The main target is backend code: an HTTP server, `async` handlers, JSON, and parallel workers are part of the runtime.
+
+Speed is measured against CPython on the same files, see [`benches/`](benches/README.md). Functions that only use integers run two to four times faster. Dynamic code is about as fast as CPython.
 
 ## Install
 
@@ -80,18 +82,27 @@ for item in xs:
 
 Supported today:
 
-- literals: `int`, `float`, `str`, `bool`, `None`, lists, dicts
-- dynamic and annotated bindings
-- arithmetic, comparisons, `in`, `and` / `or` / `not`
-- `if` / `elif` / `else`, `while`, `for`, `break`, `continue`
-- functions, recursion, `return`, `-> T`
-- classes, inheritance, `self`, `__init__`, `super()`
-- `const` bindings that cannot be reassigned
-- `try` / `except` / `finally` / `raise`
-- `import` and `from ... import ...`
-- `http` client for API requests and JSON
-- `print`, `len`, `range`, `type`, `isinstance`, `str`, `int`
-- Python-style indentation and `#` comments
+- integers of any size, floats, strings, f-strings, lists, tuples, dicts, sets, slices
+- functions with defaults, keyword arguments, `*args`, `**kwargs`, closures, decorators, `lambda`
+- classes with multiple inheritance, `super()`, `property`, and operator methods
+- comprehensions, unpacking, chained comparisons, conditional expressions
+- `try` / `except` / `else` / `finally`, custom exceptions, `with`, `assert`
+- strict annotations and `const`
+- modules: `math`, `json`, `time`, `os`, `fs`, `http`, `task`, `web`, and your own files
+
+A web service:
+
+```python
+import web
+
+app = web.App()
+
+@app.get("/users/{id}")
+async def get_user(req):
+    return {"id": int(req["params"]["id"])}
+
+app.run(8080)
+```
 
 See [`docs/language.md`](docs/language.md) for the current reference.
 
@@ -114,23 +125,9 @@ source
   -> lexer
   -> parser / AST
   -> type checker
-  -> bytecode compiler
-  -> stack VM
+  -> register bytecode
+  -> VM: general loop, or plain integers when a function is proven to need nothing else
 ```
-
-Each stage is a crate:
-
-| Crate | Role |
-| --- | --- |
-| `rsl_diagnostics` | spans and ariadne diagnostics |
-| `rsl_lexer` | tokens and indentation |
-| `rsl_ast` | spanned syntax tree |
-| `rsl_parser` | recursive descent + Pratt expressions |
-| `rsl_types` | annotation checker |
-| `rsl_bytecode` | opcodes and disassembler |
-| `rsl_compiler` | AST to bytecode |
-| `rsl_vm` | execution |
-| `rslpython` | CLI |
 
 Details live in [`docs/architecture.md`](docs/architecture.md). Design decisions are recorded in [`docs/adr/`](docs/adr/).
 
@@ -162,10 +159,11 @@ The current code list is in [`docs/errors.md`](docs/errors.md).
 
 ## Roadmap
 
-- isolated workers through `task.run`, `task.map`, and `task.together`
-- `client.all`, `http.serve`, and `async def` / `await` for backend HTTP
-- unboxed execution for proven integer code
-- optional native backend if a later typed workload misses the 2x gate
+- `list[int]` and other element types, `str | None`
+- generators (`yield`)
+- database access (Postgres), logging, TLS
+- native code for fully typed functions
+- `gpu` module on top of `wgpu`
 
 ## Development
 
@@ -174,6 +172,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo doc --workspace --no-deps
+python3 scripts/compat.py   # same behavior as CPython
+python3 benches/run.py       # speed
 ```
 
 Snapshot tests use `insta`:
@@ -185,7 +185,10 @@ cargo insta review
 
 ## Current limits
 
-This release does not run CPython packages, expose a C API, or include a full standard library. It is a complete educational interpreter for the language slice above.
+- CPython packages and the C API are not available, and most of the standard library is missing.
+- There are no generators; `(x for x in xs)` builds a list at once.
+- Objects that refer to each other in a cycle are not freed.
+- Global variables of a server live in each worker separately.
 
 ## License
 

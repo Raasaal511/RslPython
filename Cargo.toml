@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -52,3 +52,10 @@ too_many_lines = "allow"
 similar_names = "allow"
 float_cmp = "allow"
 needless_pass_by_value = "allow"
+# Errors are boxed on purpose: a small `Result` keeps the instruction loop fast.
+unnecessary_box_returns = "allow"
+format_push_string = "allow"
+# Interpreters and their futures stay on one thread.
+future_not_send = "allow"
+option_if_let_else = "allow"
+naive_bytecount = "allow"

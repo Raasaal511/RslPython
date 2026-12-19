@@ -1,0 +1,44 @@
+def counter():
+    n = 0
+    def inc(step=1):
+        nonlocal n
+        n += step
+        return n
+    def get():
+        return n
+    return inc, get
+inc, get = counter()
+inc(); inc(5)
+print(get())
+fs = [lambda x: x + i for i in range(3)]
+print([f(10) for f in fs])
+def outer(a):
+    def mid(b):
+        def low(c):
+            return (a, b, c)
+        return low
+    return mid
+print(outer(1)(2)(3))
+def deco(prefix):
+    def wrap(fn):
+        def run(*args, **kwargs):
+            return prefix + str(fn(*args, **kwargs))
+        return run
+    return wrap
+@deco(">")
+@deco("-")
+def add(a, b=2, *rest, key=10):
+    return a + b + sum(rest) + key
+print(add(1), add(1, 1, 5, key=0), add(*[1, 2, 3], **{"key": 4}))
+def f(x, acc=[]):
+    acc.append(x)
+    return acc
+print(f(1), f(2))
+g = 10
+def setg():
+    global g
+    g = 20
+setg()
+print(g)
+def fact(n): return 1 if n < 2 else n * fact(n - 1)
+print(fact(30))

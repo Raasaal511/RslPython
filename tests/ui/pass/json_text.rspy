@@ -1,0 +1,17 @@
+import json
+
+text = '{"z": 1, "a": [1.5, true, null, "Привет"], "n": 1e3}'
+data = json.loads(text)
+print(data)
+print(json.dumps(data))
+print(json.dumps({"a": [1, {}], "b": []}, indent=2))
+try:
+    json.loads("{bad")
+except ValueError:
+    print("invalid")
+loop = []
+loop.append(loop)
+try:
+    json.dumps(loop)
+except ValueError as err:
+    print(err)

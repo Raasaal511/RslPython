@@ -8,7 +8,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+rsl_ast.workspace = true
 rsl_diagnostics.workspace = true
+rsl_types.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

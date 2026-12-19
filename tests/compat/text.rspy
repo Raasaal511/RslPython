@@ -1,0 +1,17 @@
+s = "Привет, World"
+print(len(s), s[0], s[-1], s[2:5], s.upper(), s.lower(), s.find("World"), s.replace("World", "мир"), s[::-1])
+print("a,b,,c".split(","), " a  b ".split(), "a b c".split(" ", 1), "a-b-c".rsplit("-", 1), "-".join(["x", "y"]), "  x ".strip() + "|", "xxaxx".strip("x"), "abc".startswith("ab"), "abc".endswith(("x", "c")))
+print("hello world".title(), "hello".capitalize(), "7".zfill(3), "-7".zfill(4), "ab".center(7, "*"), "ab".ljust(4) + "|", "ab".rjust(4), "abcabc".count("bc"), "a\nb".splitlines(), "k=v".partition("="), "12".isdigit(), "ab1".isalnum())
+x = 3.14159
+n = 42
+name = "Ann"
+print(f"{x:.2f} {n:05d} {n:>6}|{n:<6}|{n:^6}| {name!r} {name:>5} {1234567:,} {0.256:.1%} {n:x} {n:#b} {{}} {n + 1} {'q' if n else 'z'} {x:10.3f}|{1e10:g} {n:+d}")
+print("it's", 'say "hi"', repr("it's"), repr('a"b\'c'), "tab\tx", repr("a\n\\"), r"\d+", "\u041f", """multi
+line""")
+print("a" "b", "x" in "xyz", "q" not in "xyz", "abc" < "abd", "%", "a" == 'a')
+t = ""
+for i in range(5): t += str(i)
+u = t
+t += "!"
+print(t, u)
+print(str(None), str(True), str([1, "a", None, 2.0]), str({"a": (1,)}), [1.0, "x"], set())

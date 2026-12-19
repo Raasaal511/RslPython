@@ -1,0 +1,4 @@
+def pick(flag) -> int:
+    if flag:
+        return 1
+pick(False)

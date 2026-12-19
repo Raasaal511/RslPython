@@ -24,3 +24,6 @@
 | `E0307` | runtime | import failure |
 | `E0308` | runtime | uncaught exception |
 | `E0309` | runtime | HTTP client failure |
+
+A program catches errors by exception class, such as `except ZeroDivisionError`. Codes appear only
+in the message about an uncaught error.

@@ -1,52 +1,61 @@
 # Architecture
 
-RslPython is a Cargo workspace. Each compiler stage is a crate.
-
-```text
-source
-  -> rsl_lexer
-  -> rsl_parser / rsl_ast
-  -> rsl_types
-  -> rsl_compiler / rsl_bytecode
-  -> rsl_vm
-```
-
-`rsl_diagnostics` is shared by every stage.
-
-## Crates
+RslPython is a Cargo workspace. Each stage is a crate.
 
 | Crate | Role |
 | --- | --- |
 | `rsl_diagnostics` | spans, error codes, ariadne rendering |
-| `rsl_lexer` | tokens, comments, indentation |
+| `rsl_lexer` | tokens, comments, indentation, f-string pieces |
 | `rsl_ast` | spanned syntax tree |
-| `rsl_parser` | recursive descent + Pratt expressions |
-| `rsl_types` | annotation checking |
-| `rsl_bytecode` | opcodes, chunks, disassembler |
-| `rsl_compiler` | AST to bytecode |
-| `rsl_vm` | stack VM and builtins |
-| `rslpython` | CLI and pipeline |
+| `rsl_parser` | recursive descent with precedence climbing |
+| `rsl_types` | gradual type checker, names of builtins |
+| `rsl_bytecode` | register instructions, disassembler |
+| `rsl_compiler` | typed AST to bytecode |
+| `rsl_vm` | execution, builtins, native modules, HTTP |
+| `rslpython` | CLI |
 
 ## Pipeline
 
-1. Lex source into tokens, including `INDENT` / `DEDENT`.
-2. Parse tokens into a spanned AST.
-3. Check annotations and emit a typed module with expression types and cast sites.
-4. Compile the typed module to bytecode, inserting `CAST` only at dynamic-to-typed boundaries.
-5. Execute the module on the VM.
+1. Lex and parse the source into a spanned AST.
+2. Check annotations. The result is a typed module: expression types and the places where a value is not proven.
+3. Compile to register bytecode. `Cast` appears only where an unproven value enters a typed name.
+4. Link: global names become slots. Linked code is immutable and shared between threads.
+5. Run.
 
-## Memory and concurrency
+## The VM
 
-Values are owned by one VM. A GIL is unnecessary because there is no shared heap. Explicit workers each get their own VM and copy values across the boundary. See ADR 0006.
+`crates/rsl_vm/src`:
 
-Proven `int` code can run on an unboxed path: locals stay `i64`, and recursive integer functions do not box each step. `task.run`, `task.map`, and `task.together` start worker VMs. `client.all` sends prepared request data to a capped HTTP pool. `http.serve` gives each request its own VM. `await` parks only that request, so the worker can continue another ready handler.
+| File | Content |
+| --- | --- |
+| `interp.rs` | linking, the instruction loop, calls, exception handling |
+| `unboxed.rs` | integer-only functions on plain `i64` registers |
+| `value.rs` | values, classes, functions |
+| `ops.rs` | operators, attributes, indexing, iteration, text conversion |
+| `number.rs`, `format.rs`, `dict.rs` | arithmetic, formatting, the hash map |
+| `builtins.rs`, `methods.rs`, `modules.rs` | native functions, `import` |
+| `wire.rs` | copies of values and code for other interpreters |
+| `task.rs`, `serve.rs`, `http.rs`, `json.rs` | workers, server, client, JSON |
+| `web.rspy` | routing, written in the language itself |
 
-The REPL keeps one VM session, so names, functions, and classes survive across inputs. Imported `.rspy` modules run in that same VM and export their public globals.
+- A `Value` is sixteen bytes. An instruction is eight.
+- A call reuses the registers that already hold its arguments, so arguments are not copied.
+- A fiber is one call stack. Frames live on the heap, so recursion raises `RecursionError` instead of crashing.
+- Attribute names are interned. Every use of a name remembers the class it saw last.
+- A `Native` describes a function written in Rust: name, parameters, and implementation. Builtins, methods, and modules all use it.
 
-## CLI
+### Integer functions
 
-- `rslpython`
-- `rslpython <file>`
-- `rslpython -c "..."`
-- `rslpython --check <file>`
-- `rslpython --disasm <file>`
+`unboxed.rs` analyzes a function on its first call. If every register provably holds an integer and nothing has a side effect, the function runs on `i64` registers. When a result does not fit 64 bits, or anything else is unexpected, the call starts again in the general loop. That is safe because there were no side effects.
+
+## Concurrency
+
+Interpreters never share objects, so there is no GIL.
+
+- `task.run`, `task.map`, and `task.together` run functions in other threads. `wire.rs` copies the function, the globals and classes it uses, and its arguments.
+- `http.serve` starts one interpreter and one event loop (`tokio` and `hyper`) for each worker thread. A request is a fiber. `await` parks the fiber, and the worker continues with another request.
+- `time.sleep`, `http` requests, and `task.run` can be awaited. Outside `async def` they simply block.
+
+## Adding a native function
+
+Add an entry to a `natives!` table. A new builtin also needs its name in `rsl_types::BUILTINS`; a test checks that both lists agree.

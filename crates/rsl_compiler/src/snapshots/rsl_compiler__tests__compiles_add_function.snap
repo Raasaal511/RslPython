@@ -1,24 +1,19 @@
 ---
 source: crates/rsl_compiler/src/lib.rs
-expression: disassemble_module(&module)
+expression: "listing(\"def add(a: int, b: int) -> int:\\n    return a + b\\nprint(add(1, 2))\\n\")"
 ---
 == <module> ==
-0000 CONSTANT 0 (<fn 0>)
-0001 STORE_GLOBAL 0 (add)
-0002 LOAD_GLOBAL 1 (print)
-0003 CONSTANT 0 (<fn 0>)
-0004 CONSTANT 1 (1)
-0005 CONSTANT 2 (2)
-0006 CALL 2
-0007 CALL 1
-0008 POP
-0009 CONSTANT 3 (None)
-0010 RETURN
+0000 MakeFunction 1 0 2 ; add
+0001 Move 0 1
+0002 LoadGlobal 1 0 ; print
+0003 Move 2 0
+0004 LoadInt 3 1
+0005 LoadInt 4 2
+0006 Call 2 2
+0007 Call 1 1
+0008 StoreGlobal 0 1 ; add
+0009 ReturnNone
 
 == add ==
-0000 LOAD_LOCAL 0 (a)
-0001 LOAD_LOCAL 1 (b)
-0002 ADD
-0003 RETURN
-0004 CONSTANT 0 (None)
-0005 RETURN
+0000 Add 2 0 1
+0001 Return 2

@@ -20,6 +20,9 @@ cargo test --workspace
 cargo doc --workspace --no-deps
 ```
 
+A change of language behavior also needs a case in `tests/compat`, or in `tests/ui` when the behavior
+differs from Python on purpose. See `tests/compat/README.md`.
+
 ## Snapshots
 
 Lexer, parser, diagnostics, and disassembly tests use `insta`.

@@ -1,51 +1,151 @@
-//! HTTP client objects exposed by the `http` module.
+//! HTTP client objects and work that `await` can wait for.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::thread;
 use std::time::Duration;
 
-use rsl_diagnostics::{Diagnostic, ErrorCode, Span};
-use serde_json::{Map, Number, Value as JsonValue};
 use ureq::{Agent, ResponseExt};
 
-use crate::Value;
+use crate::builtins::{given, integer, natives, option, text};
+use crate::dict::Dict;
+use crate::error::{Result, http_error, type_error, value_error};
+use crate::interp::{Vm, bind_method};
+use crate::json::{self, Style};
+use crate::serve;
+use crate::task::{Failure, Job};
+use crate::value::{Native, Value};
+use crate::wire::Snapshot;
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
-const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
+/// Largest response body.
+const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Kind of native HTTP object.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HostKind {
-    /// Reusable client with defaults and cookies.
-    Client,
-    /// Mutable request builder.
-    Request,
-    /// Completed response.
-    Response,
-    /// HTTP work waiting for `await`.
-    Pending,
-}
-
-impl HostKind {
-    /// Runtime type name.
-    #[must_use]
-    pub const fn type_name(self) -> &'static str {
-        match self {
-            Self::Client => "Client",
-            Self::Request => "Request",
-            Self::Response => "Response",
-            Self::Pending => "Pending",
+/// Functions of the `http` module.
+pub static FUNCTIONS: &[Native] = natives! {
+    "Client"("base") 0 |_, args| {
+        let base = option(args, 0)
+            .map(|base| text(base, "Client() base URL").map(|base| base.to_string()))
+            .transpose()?
+            .unwrap_or_default();
+        if !base.is_empty() && !is_web_url(&base) {
+            return Err(http_error("Client base URL must start with http:// or https://"));
         }
-    }
-}
+        Ok(client_value(ClientState::new(base)))
+    };
+    "Request"("method", "url") 2 |_, args| new_request(args);
+    "decode"("text") 1 |_, args| json::decode(&text(&args[0], "decode()")?);
+    "encode"("value") 1 |_, args| json::encode(&args[0], Style::Compact).map(Value::str);
+    "get"("url", "query") 1 |vm, args| {
+        let request = simple_request("GET", args)?;
+        vm.send(&ClientState::new(String::new()), request)
+    };
+    "post"("url", "body") 1 |vm, args| {
+        let request = simple_request("POST", args)?;
+        vm.send(&ClientState::new(String::new()), request)
+    };
+    "serve"("handler", "port", "host", "workers") 2 serve::serve;
+};
+
+static CLIENT: &[Native] = natives! {
+    "all"("self", "urls") 2 |vm, args| {
+        let client = this_client(args)?;
+        let requests = vm
+            .collect(&args[1])?
+            .iter()
+            .map(|url| {
+                let request = RequestState::new("GET", &text(url, "all()")?);
+                client.prepare(&request)
+            })
+            .collect::<Result<_>>()?;
+        vm.pending(Pending::Many(requests))
+    };
+    "delete"("self", "url", "query") 2 |vm, args| method(vm, "DELETE", args);
+    "get"("self", "url", "query") 2 |vm, args| method(vm, "GET", args);
+    "head"("self", "url", "query") 2 |vm, args| method(vm, "HEAD", args);
+    "header"("self", "name", "value") 3 |_, args| {
+        let (name, value) = (text(&args[1], "header()")?, text(&args[2], "header()")?);
+        if let HostData::Client(client) = &mut *this_host(args)?.data.borrow_mut() {
+            set_header(&mut client.headers, &name, &value);
+        }
+        Ok(Value::None)
+    };
+    "patch"("self", "url", "body") 2 |vm, args| method(vm, "PATCH", args);
+    "post"("self", "url", "body") 2 |vm, args| method(vm, "POST", args);
+    "put"("self", "url", "body") 2 |vm, args| method(vm, "PUT", args);
+    "request"("self", "method", "url") 3 |_, args| new_request(&args[1..]);
+    "send"("self", "request") 2 |vm, args| {
+        let client = this_client(args)?;
+        let request = match &args[1] {
+            Value::Host(object) => match &*object.data.borrow() {
+                HostData::Request(request) => Some(request.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let request = request.ok_or_else(|| type_error("send() expected a Request"))?;
+        vm.send(&client, request)
+    };
+    "timeout"("self", "seconds") 2 |_, args| {
+        let seconds = timeout(&args[1])?;
+        if let HostData::Client(client) = &mut *this_host(args)?.data.borrow_mut() {
+            client.timeout_secs = seconds;
+        }
+        Ok(Value::None)
+    };
+};
+
+static REQUEST: &[Native] = natives! {
+    "body"("self", "text") 2 |_, args| {
+        let body = text(&args[1], "body()")?.to_string();
+        change_request(args, |request| request.body = Some(body))
+    };
+    "header"("self", "name", "value") 3 |_, args| {
+        let (name, value) = (text(&args[1], "header()")?, text(&args[2], "header()")?);
+        change_request(args, |request| set_header(&mut request.headers, &name, &value))
+    };
+    "json"("self", "value") 2 |_, args| {
+        let body = json::encode(&args[1], Style::Compact)?;
+        change_request(args, |request| request.set_json(body))
+    };
+    "query"("self", "name", "value") 3 |_, args| {
+        let pair = (text(&args[1], "query()")?.to_string(), scalar(&args[2])?);
+        change_request(args, |request| request.query.push(pair))
+    };
+    "timeout"("self", "seconds") 2 |_, args| {
+        let seconds = timeout(&args[1])?;
+        change_request(args, |request| request.timeout_secs = Some(seconds))
+    };
+};
+
+static RESPONSE: &[Native] = natives! {
+    "header"("self", "name") 2 |_, args| {
+        let name = text(&args[1], "header()")?;
+        with_response(args, |response| {
+            let found = response
+                .headers
+                .iter()
+                .find(|(known, _)| known.eq_ignore_ascii_case(&name))
+                .map(|(_, value)| Value::str(value.as_str()));
+            Ok(found.unwrap_or(Value::None))
+        })
+    };
+    "json"("self") 1 |_, args| with_response(args, |response| {
+        json::decode(&response.text).map_err(|_| http_error("response is not JSON"))
+    });
+    "raise_for_status"("self") 1 |_, args| with_response(args, |response| {
+        if (200..300).contains(&response.status) {
+            Ok(args[0].clone())
+        } else {
+            Err(http_error(format!("HTTP {}", response.status)))
+        }
+    });
+};
 
 /// Native HTTP object.
 #[derive(Debug)]
 pub struct HostObject {
-    /// Object kind.
-    pub kind: HostKind,
     data: RefCell<HostData>,
 }
 
@@ -53,49 +153,34 @@ pub struct HostObject {
 enum HostData {
     Client(ClientState),
     Request(RequestState),
-    Response(ResponseState),
-    Pending(PendingJob),
+    Response(FinishedResponse),
+    /// Work that was not awaited yet.
+    Pending(Option<Pending>),
 }
 
-/// HTTP work that `await` can finish later.
+impl HostObject {
+    /// Type name.
+    pub fn kind(&self) -> &'static str {
+        match &*self.data.borrow() {
+            HostData::Client(_) => "Client",
+            HostData::Request(_) => "Request",
+            HostData::Response(_) => "Response",
+            HostData::Pending(_) => "Pending",
+        }
+    }
+
+    /// Returns a copy of a client. Copies share the connection pool and cookies.
+    pub fn client(&self) -> Option<ClientState> {
+        match &*self.data.borrow() {
+            HostData::Client(client) => Some(client.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// Client settings.
 #[derive(Clone, Debug)]
-pub enum PendingJob {
-    /// One prepared request.
-    One(PreparedRequest),
-    /// A batch of prepared requests.
-    Many(Vec<PreparedRequest>),
-}
-
-/// Request data that can leave the interpreter thread.
-#[derive(Clone, Debug)]
-pub struct PreparedRequest {
-    /// HTTP method.
-    pub method: String,
-    /// Absolute URL.
-    pub url: String,
-    /// Headers copied from the client and the request.
-    pub headers: Vec<(String, String)>,
-    /// Optional body.
-    pub body: Option<String>,
-    /// Timeout in seconds.
-    pub timeout_secs: u64,
-}
-
-/// Completed response data.
-#[derive(Clone, Debug)]
-pub struct FinishedResponse {
-    /// Status code.
-    pub status: u16,
-    /// Final URL.
-    pub url: String,
-    /// Response headers.
-    pub headers: Vec<(String, String)>,
-    /// Response text.
-    pub text: String,
-}
-
-#[derive(Debug)]
-struct ClientState {
+pub struct ClientState {
     base: String,
     headers: Vec<(String, String)>,
     timeout_secs: u64,
@@ -112,983 +197,148 @@ struct RequestState {
     timeout_secs: Option<u64>,
 }
 
+/// Request that can leave the interpreter thread.
 #[derive(Clone, Debug)]
-struct ResponseState {
+pub struct PreparedRequest {
+    agent: Agent,
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+    timeout_secs: u64,
+}
+
+/// Received response.
+#[derive(Clone, Debug)]
+pub struct FinishedResponse {
     status: u16,
     url: String,
     headers: Vec<(String, String)>,
     text: String,
 }
 
-/// Bound method on a native HTTP object.
-#[derive(Clone, Debug)]
-pub struct HostMethod {
-    /// Receiver object.
-    pub receiver: Rc<HostObject>,
-    /// Method name.
-    pub name: String,
+/// Work that `await` can wait for without blocking other requests.
+#[derive(Debug)]
+pub enum Pending {
+    /// One request.
+    One(Box<PreparedRequest>),
+    /// Several requests.
+    Many(Vec<PreparedRequest>),
+    /// Delay.
+    Sleep(Duration),
+    /// Function call in another worker.
+    Task(Box<Job>),
 }
 
-/// Builds the `http` module.
-#[must_use]
-pub fn builtin_http() -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert(
-        "Client".to_string(),
-        Value::Builtin(crate::Builtin::HttpClient),
-    );
-    attrs.insert(
-        "Request".to_string(),
-        Value::Builtin(crate::Builtin::HttpRequest),
-    );
-    attrs.insert("get".to_string(), Value::Builtin(crate::Builtin::HttpGet));
-    attrs.insert("post".to_string(), Value::Builtin(crate::Builtin::HttpPost));
-    attrs.insert(
-        "encode".to_string(),
-        Value::Builtin(crate::Builtin::HttpEncode),
-    );
-    attrs.insert(
-        "decode".to_string(),
-        Value::Builtin(crate::Builtin::HttpDecode),
-    );
-    attrs.insert(
-        "HttpError".to_string(),
-        Value::Builtin(crate::Builtin::Exc("HttpError")),
-    );
-    attrs.insert(
-        "serve".to_string(),
-        Value::Builtin(crate::Builtin::HttpServe),
-    );
-    Value::Module {
-        name: "http".to_string(),
-        attrs: Rc::new(RefCell::new(attrs)),
+/// Result of finished work.
+#[derive(Debug)]
+pub enum Finished {
+    /// One response.
+    One(FinishedResponse),
+    /// Responses in request order.
+    Many(Vec<FinishedResponse>),
+    /// Nothing.
+    None,
+    /// Value returned by a worker.
+    Task(Snapshot),
+}
+
+impl Finished {
+    /// Converts the result into a value of this interpreter.
+    pub fn into_value(self) -> Value {
+        match self {
+            Self::One(response) => response_value(response),
+            Self::Many(responses) => {
+                Value::list(responses.into_iter().map(response_value).collect())
+            }
+            Self::None => Value::None,
+            Self::Task(snapshot) => snapshot
+                .into_values()
+                .into_iter()
+                .next()
+                .unwrap_or(Value::None),
+        }
     }
 }
 
-/// Creates an HTTP client.
-pub fn make_client(args: &[Value], span: Span) -> Result<Value, Diagnostic> {
-    if args.len() > 1 {
-        return Err(arity("Client() takes at most one argument", span));
+impl Vm {
+    /// Returns work to `await` inside `async def`, or finishes it now elsewhere.
+    pub fn pending(&mut self, pending: Pending) -> Result {
+        if self.in_async {
+            return Ok(host(HostData::Pending(Some(pending))));
+        }
+        self.output.flush();
+        finish(pending).map(Finished::into_value)
     }
-    let base = match args.first() {
-        None | Some(Value::None) => String::new(),
-        Some(Value::Str(url)) => {
-            check_base(url, span)?;
-            url.to_string()
+
+    fn send(&mut self, client: &ClientState, request: RequestState) -> Result {
+        let request = client.prepare(&request)?;
+        self.pending(Pending::One(Box::new(request)))
+    }
+}
+
+/// Takes pending work out of a value.
+pub fn take_pending(value: &Value) -> Option<Pending> {
+    match value {
+        Value::Host(object) => match &mut *object.data.borrow_mut() {
+            HostData::Pending(pending) => pending.take(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Finishes work on the current thread.
+pub fn finish(pending: Pending) -> Result<Finished> {
+    let finished = match pending {
+        Pending::One(request) => request.execute().map(Finished::One),
+        Pending::Many(requests) => execute_batch(&requests).map(Finished::Many),
+        Pending::Sleep(duration) => {
+            thread::sleep(duration);
+            Ok(Finished::None)
         }
-        Some(other) => {
-            return Err(type_error(
-                format!(
-                    "Client() base URL must be str, found `{}`",
-                    other.type_name()
-                ),
-                span,
-            ));
-        }
+        Pending::Task(job) => thread::Builder::new()
+            .stack_size(crate::task::STACK)
+            .spawn(move || job.execute())
+            .map_err(|error| Failure::http(error.to_string()))
+            .and_then(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err(Failure::http("worker thread panicked")))
+            })
+            .map(Finished::Task),
     };
-    Ok(host(
-        HostKind::Client,
-        HostData::Client(ClientState {
-            base,
-            headers: Vec::new(),
-            timeout_secs: DEFAULT_TIMEOUT_SECS,
-            agent: build_agent(DEFAULT_TIMEOUT_SECS),
-        }),
-    ))
+    finished.map_err(Failure::into_raise)
 }
 
-/// Creates a request builder.
-pub fn make_request(args: &[Value], span: Span) -> Result<Value, Diagnostic> {
-    if args.len() != 2 {
-        return Err(arity("Request() takes method and URL", span));
-    }
-    let method = expect_str(&args[0], "Request() method", span)?.to_ascii_uppercase();
-    check_method(&method, span)?;
-    let url = expect_str(&args[1], "Request() URL", span)?.to_string();
-    Ok(new_request(method, url))
-}
-
-/// One-shot GET using a fresh client.
-pub fn one_shot_get(args: &[Value], span: Span) -> Result<Value, Diagnostic> {
-    let client = make_client(&[], span)?;
-    call_client_method(&client_object(&client, span)?, "get", args, span, false)
-}
-
-/// One-shot POST using a fresh client.
-pub fn one_shot_post(args: &[Value], span: Span) -> Result<Value, Diagnostic> {
-    let client = make_client(&[], span)?;
-    call_client_method(&client_object(&client, span)?, "post", args, span, false)
-}
-
-/// Encodes a value as JSON text.
-pub fn encode_json(args: &[Value], span: Span) -> Result<Value, Diagnostic> {
-    if args.len() != 1 {
-        return Err(arity("encode() takes exactly one argument", span));
-    }
-    let json = value_to_json(&args[0], span)?;
-    Ok(Value::Str(Rc::from(json.to_string())))
-}
-
-/// Decodes JSON text into a value.
-pub fn decode_json(args: &[Value], span: Span) -> Result<Value, Diagnostic> {
-    if args.len() != 1 {
-        return Err(arity("decode() takes exactly one argument", span));
-    }
-    let text = expect_str(&args[0], "decode()", span)?;
-    let json: JsonValue = serde_json::from_str(text)
-        .map_err(|error| http_error(format!("invalid JSON: {error}"), span))?;
-    json_to_value(&json, span)
-}
-
-/// Reads a field or method from a host object.
-pub fn host_attr(object: &Rc<HostObject>, name: &str, span: Span) -> Result<Value, Diagnostic> {
-    if let HostData::Response(response) = &*object.data.borrow() {
-        match name {
-            "status" => return Ok(Value::Int(i64::from(response.status))),
-            "ok" => return Ok(Value::Bool((200..300).contains(&response.status))),
-            "url" => return Ok(Value::Str(Rc::from(response.url.as_str()))),
-            "text" => return Ok(Value::Str(Rc::from(response.text.as_str()))),
-            "headers" => return Ok(headers_dict(&response.headers)),
-            _ => {}
-        }
-    }
-    if method_allowed(object.kind, name) {
-        return Ok(Value::HostMethod(HostMethod {
-            receiver: Rc::clone(object),
-            name: name.to_string(),
-        }));
-    }
-    Err(type_error(
-        format!(
-            "`{}` object has no attribute `{name}`",
-            object.kind.type_name()
-        ),
-        span,
-    ))
-}
-
-/// Calls a method on a host object.
-pub fn call_host_method(
-    method: &HostMethod,
-    args: &[Value],
-    span: Span,
-    defer: bool,
-) -> Result<Value, Diagnostic> {
-    match method.receiver.kind {
-        HostKind::Client => call_client_method(&method.receiver, &method.name, args, span, defer),
-        HostKind::Request => call_request_method(&method.receiver, &method.name, args, span),
-        HostKind::Response => call_response_method(&method.receiver, &method.name, args, span),
-        HostKind::Pending => Err(type_error("pending HTTP work has no methods", span)),
-    }
-}
-
-fn call_client_method(
-    object: &Rc<HostObject>,
-    name: &str,
-    args: &[Value],
-    span: Span,
-    defer: bool,
-) -> Result<Value, Diagnostic> {
-    match name {
-        "header" => {
-            expect_len(name, args, 2, span)?;
-            let key = expect_str(&args[0], "header()", span)?.to_string();
-            let value = expect_str(&args[1], "header()", span)?.to_string();
-            if let HostData::Client(client) = &mut *object.data.borrow_mut() {
-                set_header(&mut client.headers, key, value);
-            }
-            Ok(Value::None)
-        }
-        "timeout" => {
-            expect_len(name, args, 1, span)?;
-            let seconds = expect_timeout(&args[0], span)?;
-            if let HostData::Client(client) = &mut *object.data.borrow_mut() {
-                client.timeout_secs = seconds;
-                client.agent = build_agent(seconds);
-            }
-            Ok(Value::None)
-        }
-        "get" | "delete" | "head" => {
-            if args.is_empty() || args.len() > 2 {
-                return Err(arity(
-                    format!("{name}() takes a URL and optional query"),
-                    span,
-                ));
-            }
-            let mut request = request_from_args(name, args, span)?;
-            if let Some(query) = args.get(1) {
-                request.query = query_pairs(query, span)?;
-            }
-            finish_or_defer(object, &request, span, defer)
-        }
-        "post" | "put" | "patch" => {
-            if args.is_empty() || args.len() > 2 {
-                return Err(arity(
-                    format!("{name}() takes a URL and optional body"),
-                    span,
-                ));
-            }
-            let mut request = request_from_args(name, args, span)?;
-            if let Some(body) = args.get(1) {
-                apply_body(&mut request, body, span)?;
-            }
-            finish_or_defer(object, &request, span, defer)
-        }
-        "request" => {
-            if args.len() != 2 {
-                return Err(arity("request() takes method and URL", span));
-            }
-            make_request(args, span)
-        }
-        "send" => {
-            expect_len(name, args, 1, span)?;
-            let Value::Host(request) = &args[0] else {
-                return Err(type_error("send() expected a Request", span));
-            };
-            if request.kind != HostKind::Request {
-                return Err(type_error("send() expected a Request", span));
-            }
-            let state = match &*request.data.borrow() {
-                HostData::Request(state) => state.clone(),
-                _ => return Err(type_error("send() expected a Request", span)),
-            };
-            finish_or_defer(object, &state, span, defer)
-        }
-        "all" => {
-            expect_len(name, args, 1, span)?;
-            let requests = prepare_all(object, &args[0], span)?;
-            if defer {
-                return Ok(pending(PendingJob::Many(requests)));
-            }
-            let responses = run_batch(requests, span)?;
-            Ok(Value::List(Rc::new(RefCell::new(responses))))
-        }
-        _ => Err(type_error(format!("unknown method `{name}`"), span)),
-    }
-}
-
-fn call_request_method(
-    object: &Rc<HostObject>,
-    name: &str,
-    args: &[Value],
-    span: Span,
-) -> Result<Value, Diagnostic> {
-    let HostData::Request(request) = &mut *object.data.borrow_mut() else {
-        return Err(type_error("expected a Request", span));
-    };
-    match name {
-        "query" => {
-            expect_len(name, args, 2, span)?;
-            let key = expect_str(&args[0], "query()", span)?.to_string();
-            let value = scalar_text(&args[1], span)?;
-            request.query.push((key, value));
-            Ok(Value::Host(Rc::clone(object)))
-        }
-        "header" => {
-            expect_len(name, args, 2, span)?;
-            let key = expect_str(&args[0], "header()", span)?.to_string();
-            let value = expect_str(&args[1], "header()", span)?.to_string();
-            set_header(&mut request.headers, key, value);
-            Ok(Value::Host(Rc::clone(object)))
-        }
-        "body" => {
-            expect_len(name, args, 1, span)?;
-            request.body = Some(expect_str(&args[0], "body()", span)?.to_string());
-            Ok(Value::Host(Rc::clone(object)))
-        }
-        "json" => {
-            expect_len(name, args, 1, span)?;
-            let encoded = value_to_json(&args[0], span)?.to_string();
-            request.body = Some(encoded);
-            set_header(
-                &mut request.headers,
-                "Content-Type".to_string(),
-                "application/json".to_string(),
-            );
-            Ok(Value::Host(Rc::clone(object)))
-        }
-        "timeout" => {
-            expect_len(name, args, 1, span)?;
-            request.timeout_secs = Some(expect_timeout(&args[0], span)?);
-            Ok(Value::Host(Rc::clone(object)))
-        }
-        _ => Err(type_error(format!("unknown method `{name}`"), span)),
-    }
-}
-
-fn call_response_method(
-    object: &Rc<HostObject>,
-    name: &str,
-    args: &[Value],
-    span: Span,
-) -> Result<Value, Diagnostic> {
-    let HostData::Response(response) = &*object.data.borrow() else {
-        return Err(type_error("expected a Response", span));
-    };
-    match name {
-        "json" => {
-            expect_len(name, args, 0, span)?;
-            let json: JsonValue = serde_json::from_str(&response.text)
-                .map_err(|error| http_error(format!("response is not JSON: {error}"), span))?;
-            json_to_value(&json, span)
-        }
-        "header" => {
-            expect_len(name, args, 1, span)?;
-            let key = expect_str(&args[0], "header()", span)?;
-            let found = response
-                .headers
+fn execute_batch(
+    requests: &[PreparedRequest],
+) -> std::result::Result<Vec<FinishedResponse>, Failure> {
+    let mut responses = Vec::with_capacity(requests.len());
+    for chunk in requests.chunks(pool_cap()) {
+        let finished = thread::scope(|scope| {
+            // Every request has to start before the first join.
+            #[allow(clippy::needless_collect)]
+            let handles: Vec<_> = chunk
                 .iter()
-                .find(|(name, _)| name.eq_ignore_ascii_case(key))
-                .map(|(_, value)| Value::Str(Rc::from(value.as_str())));
-            Ok(found.unwrap_or(Value::None))
-        }
-        "raise_for_status" => {
-            expect_len(name, args, 0, span)?;
-            if (200..300).contains(&response.status) {
-                Ok(Value::Host(Rc::clone(object)))
-            } else {
-                Err(http_error(format!("HTTP {}", response.status), span))
-            }
-        }
-        _ => Err(type_error(format!("unknown method `{name}`"), span)),
-    }
-}
-
-fn send_with_client(
-    object: &Rc<HostObject>,
-    request: &RequestState,
-    span: Span,
-) -> Result<Value, Diagnostic> {
-    let HostData::Client(client) = &*object.data.borrow() else {
-        return Err(type_error("expected a Client", span));
-    };
-    let response = execute(client, request, span)?;
-    Ok(host(HostKind::Response, HostData::Response(response)))
-}
-
-fn execute(
-    client: &ClientState,
-    request: &RequestState,
-    span: Span,
-) -> Result<ResponseState, Diagnostic> {
-    let url = resolve_url(&client.base, &request.url, span)?;
-    let url = append_query(&url, &request.query);
-    let timeout = request.timeout_secs.unwrap_or(client.timeout_secs);
-    let agent = if timeout == client.timeout_secs {
-        client.agent.clone()
-    } else {
-        build_agent(timeout)
-    };
-
-    let headers: Vec<(String, String)> = client
-        .headers
-        .iter()
-        .chain(request.headers.iter())
-        .cloned()
-        .collect();
-    let mut response = dispatch(
-        &agent,
-        &request.method,
-        &url,
-        &headers,
-        request.body.as_deref(),
-        span,
-    )?;
-
-    let status = response.status().as_u16();
-    let final_url = response.get_uri().to_string();
-    let mut response_headers = Vec::new();
-    for (name, value) in response.headers() {
-        if let Ok(text) = value.to_str() {
-            response_headers.push((name.as_str().to_string(), text.to_string()));
-        }
-    }
-    let text = response
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY_BYTES as u64)
-        .read_to_string()
-        .map_err(|error| http_error(error.to_string(), span))?;
-    let headers = response_headers;
-    Ok(ResponseState {
-        status,
-        url: final_url,
-        headers,
-        text,
-    })
-}
-
-fn dispatch(
-    agent: &Agent,
-    method: &str,
-    url: &str,
-    headers: &[(String, String)],
-    body: Option<&str>,
-    span: Span,
-) -> Result<ureq::http::Response<ureq::Body>, Diagnostic> {
-    let map_err = |error: ureq::Error| http_error(error.to_string(), span);
-    match method {
-        "GET" => {
-            let mut builder = agent.get(url);
-            for (name, value) in headers {
-                builder = builder.header(name, value);
-            }
-            builder.call().map_err(map_err)
-        }
-        "HEAD" => {
-            let mut builder = agent.head(url);
-            for (name, value) in headers {
-                builder = builder.header(name, value);
-            }
-            builder.call().map_err(map_err)
-        }
-        "DELETE" => {
-            let mut builder = agent.delete(url);
-            for (name, value) in headers {
-                builder = builder.header(name, value);
-            }
-            if let Some(body) = body {
-                builder.force_send_body().send(body).map_err(map_err)
-            } else {
-                builder.call().map_err(map_err)
-            }
-        }
-        "POST" | "PUT" | "PATCH" => {
-            let mut builder = match method {
-                "PUT" => agent.put(url),
-                "PATCH" => agent.patch(url),
-                _ => agent.post(url),
-            };
-            for (name, value) in headers {
-                builder = builder.header(name, value);
-            }
-            builder.send(body.unwrap_or("")).map_err(map_err)
-        }
-        _ => Err(http_error(
-            format!("unsupported HTTP method `{method}`"),
-            span,
-        )),
-    }
-}
-
-fn build_agent(timeout_secs: u64) -> Agent {
-    Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(timeout_secs)))
-        .user_agent("RslPython/0.1")
-        .max_redirects(8)
-        .build()
-        .into()
-}
-
-fn new_request(method: String, url: String) -> Value {
-    host(
-        HostKind::Request,
-        HostData::Request(RequestState {
-            method,
-            url,
-            query: Vec::new(),
-            headers: Vec::new(),
-            body: Option::None,
-            timeout_secs: Option::None,
-        }),
-    )
-}
-
-fn request_from_args(method: &str, args: &[Value], span: Span) -> Result<RequestState, Diagnostic> {
-    let url = expect_str(&args[0], "URL", span)?.to_string();
-    Ok(RequestState {
-        method: method.to_ascii_uppercase(),
-        url,
-        query: Vec::new(),
-        headers: Vec::new(),
-        body: Option::None,
-        timeout_secs: Option::None,
-    })
-}
-
-fn apply_body(request: &mut RequestState, body: &Value, span: Span) -> Result<(), Diagnostic> {
-    match body {
-        Value::Str(text) => {
-            request.body = Some(text.to_string());
-        }
-        Value::Dict(_) | Value::List(_) => {
-            request.body = Some(value_to_json(body, span)?.to_string());
-            set_header(
-                &mut request.headers,
-                "Content-Type".to_string(),
-                "application/json".to_string(),
-            );
-        }
-        other => {
-            return Err(type_error(
-                format!(
-                    "request body must be str, dict, or list, found `{}`",
-                    other.type_name()
-                ),
-                span,
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn resolve_url(base: &str, url: &str, span: Span) -> Result<String, Diagnostic> {
-    if url.starts_with("http://") || url.starts_with("https://") {
-        return Ok(url.to_string());
-    }
-    if url.contains("://") {
-        return Err(http_error("only http and https URLs are allowed", span));
-    }
-    if base.is_empty() {
-        return Err(http_error("relative URL needs a Client base URL", span));
-    }
-    let joined = if base.ends_with('/') && url.starts_with('/') {
-        format!("{}{}", base.trim_end_matches('/'), url)
-    } else if base.ends_with('/') || url.starts_with('/') {
-        format!("{base}{url}")
-    } else {
-        format!("{base}/{url}")
-    };
-    if joined.starts_with("http://") || joined.starts_with("https://") {
-        Ok(joined)
-    } else {
-        Err(http_error("only http and https URLs are allowed", span))
-    }
-}
-
-fn append_query(url: &str, query: &[(String, String)]) -> String {
-    if query.is_empty() {
-        return url.to_string();
-    }
-    let encoded = query
-        .iter()
-        .map(|(key, value)| format!("{}={}", percent_encode(key), percent_encode(value)))
-        .collect::<Vec<_>>()
-        .join("&");
-    if url.contains('?') {
-        format!("{url}&{encoded}")
-    } else {
-        format!("{url}?{encoded}")
-    }
-}
-
-fn percent_encode(value: &str) -> String {
-    let mut out = String::new();
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(byte));
-            }
-            _ => {
-                let _ = write!(out, "%{byte:02X}");
-            }
-        }
-    }
-    out
-}
-
-fn query_pairs(value: &Value, span: Span) -> Result<Vec<(String, String)>, Diagnostic> {
-    let Value::Dict(items) = value else {
-        return Err(type_error("query must be a dict", span));
-    };
-    let mut pairs = Vec::new();
-    for (key, item) in items.borrow().iter() {
-        let Value::Str(name) = key else {
-            return Err(type_error("query keys must be strings", span));
-        };
-        pairs.push((name.to_string(), scalar_text(item, span)?));
-    }
-    Ok(pairs)
-}
-
-fn value_to_json(value: &Value, span: Span) -> Result<JsonValue, Diagnostic> {
-    Ok(match value {
-        Value::None => JsonValue::Null,
-        Value::Bool(flag) => JsonValue::Bool(*flag),
-        Value::Int(number) => JsonValue::Number(Number::from(*number)),
-        Value::Float(number) => Number::from_f64(*number)
-            .map(JsonValue::Number)
-            .ok_or_else(|| type_error("cannot encode non-finite float as JSON", span))?,
-        Value::Str(text) => JsonValue::String(text.to_string()),
-        Value::List(items) => {
-            let mut out = Vec::new();
-            for item in items.borrow().iter() {
-                out.push(value_to_json(item, span)?);
-            }
-            JsonValue::Array(out)
-        }
-        Value::Dict(items) => {
-            let mut out = Map::new();
-            for (key, item) in items.borrow().iter() {
-                let Value::Str(name) = key else {
-                    return Err(type_error("JSON object keys must be strings", span));
-                };
-                out.insert(name.to_string(), value_to_json(item, span)?);
-            }
-            JsonValue::Object(out)
-        }
-        other => {
-            return Err(type_error(
-                format!("cannot encode `{}` as JSON", other.type_name()),
-                span,
-            ));
-        }
-    })
-}
-
-fn json_to_value(value: &JsonValue, span: Span) -> Result<Value, Diagnostic> {
-    Ok(match value {
-        JsonValue::Null => Value::None,
-        JsonValue::Bool(flag) => Value::Bool(*flag),
-        JsonValue::Number(number) => {
-            if let Some(int) = number.as_i64() {
-                Value::Int(int)
-            } else if let Some(float) = number.as_f64() {
-                Value::Float(float)
-            } else {
-                return Err(http_error("JSON number is out of range", span));
-            }
-        }
-        JsonValue::String(text) => Value::Str(Rc::from(text.as_str())),
-        JsonValue::Array(items) => {
-            let mut out = Vec::new();
-            for item in items {
-                out.push(json_to_value(item, span)?);
-            }
-            Value::List(Rc::new(RefCell::new(out)))
-        }
-        JsonValue::Object(items) => {
-            let mut out = Vec::new();
-            for (key, item) in items {
-                out.push((
-                    Value::Str(Rc::from(key.as_str())),
-                    json_to_value(item, span)?,
-                ));
-            }
-            Value::Dict(Rc::new(RefCell::new(out)))
-        }
-    })
-}
-
-fn headers_dict(headers: &[(String, String)]) -> Value {
-    let items = headers
-        .iter()
-        .map(|(name, value)| {
-            (
-                Value::Str(Rc::from(name.as_str())),
-                Value::Str(Rc::from(value.as_str())),
-            )
-        })
-        .collect();
-    Value::Dict(Rc::new(RefCell::new(items)))
-}
-
-fn method_allowed(kind: HostKind, name: &str) -> bool {
-    match kind {
-        HostKind::Client => matches!(
-            name,
-            "header"
-                | "timeout"
-                | "get"
-                | "post"
-                | "put"
-                | "patch"
-                | "delete"
-                | "head"
-                | "request"
-                | "send"
-                | "all"
-        ),
-        HostKind::Pending => false,
-        HostKind::Request => matches!(name, "query" | "header" | "body" | "json" | "timeout"),
-        HostKind::Response => matches!(name, "json" | "header" | "raise_for_status"),
-    }
-}
-
-fn host(kind: HostKind, data: HostData) -> Value {
-    Value::Host(Rc::new(HostObject {
-        kind,
-        data: RefCell::new(data),
-    }))
-}
-
-fn client_object(value: &Value, span: Span) -> Result<Rc<HostObject>, Diagnostic> {
-    match value {
-        Value::Host(object) if object.kind == HostKind::Client => Ok(Rc::clone(object)),
-        _ => Err(type_error("expected a Client", span)),
-    }
-}
-
-fn set_header(headers: &mut Vec<(String, String)>, name: String, value: String) {
-    if let Some((_, existing)) = headers
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case(&name))
-    {
-        *existing = value;
-    } else {
-        headers.push((name, value));
-    }
-}
-
-fn check_base(url: &str, span: Span) -> Result<(), Diagnostic> {
-    if url.starts_with("http://") || url.starts_with("https://") {
-        Ok(())
-    } else {
-        Err(http_error(
-            "Client base URL must start with http:// or https://",
-            span,
-        ))
-    }
-}
-
-fn check_method(method: &str, span: Span) -> Result<(), Diagnostic> {
-    if matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD") {
-        Ok(())
-    } else {
-        Err(http_error(
-            format!("unsupported HTTP method `{method}`"),
-            span,
-        ))
-    }
-}
-
-fn expect_timeout(value: &Value, span: Span) -> Result<u64, Diagnostic> {
-    match value {
-        Value::Int(seconds) if *seconds > 0 => Ok(*seconds as u64),
-        _ => Err(type_error("timeout must be a positive int", span)),
-    }
-}
-
-fn scalar_text(value: &Value, span: Span) -> Result<String, Diagnostic> {
-    match value {
-        Value::Str(text) => Ok(text.to_string()),
-        Value::Int(number) => Ok(number.to_string()),
-        Value::Float(number) => Ok(number.to_string()),
-        Value::Bool(true) => Ok("True".to_string()),
-        Value::Bool(false) => Ok("False".to_string()),
-        other => Err(type_error(
-            format!("expected a scalar value, found `{}`", other.type_name()),
-            span,
-        )),
-    }
-}
-
-fn expect_str<'a>(value: &'a Value, what: &str, span: Span) -> Result<&'a str, Diagnostic> {
-    match value {
-        Value::Str(text) => Ok(text),
-        other => Err(type_error(
-            format!("{what} must be str, found `{}`", other.type_name()),
-            span,
-        )),
-    }
-}
-
-fn expect_len(name: &str, args: &[Value], expected: usize, span: Span) -> Result<(), Diagnostic> {
-    if args.len() == expected {
-        Ok(())
-    } else {
-        Err(arity(
-            format!("{name}() takes exactly {expected} arguments"),
-            span,
-        ))
-    }
-}
-
-fn arity(message: impl Into<String>, span: Span) -> Diagnostic {
-    Diagnostic::error(ErrorCode::ArityMismatch, message, span)
-}
-
-fn type_error(message: impl Into<String>, span: Span) -> Diagnostic {
-    Diagnostic::error(ErrorCode::TypeError, message, span)
-}
-
-fn http_error(message: impl Into<String>, span: Span) -> Diagnostic {
-    Diagnostic::error(ErrorCode::HttpError, message, span)
-}
-
-fn finish_or_defer(
-    object: &Rc<HostObject>,
-    request: &RequestState,
-    span: Span,
-    defer: bool,
-) -> Result<Value, Diagnostic> {
-    if defer {
-        return Ok(pending(PendingJob::One(prepare(object, request, span)?)));
-    }
-    send_with_client(object, request, span)
-}
-
-fn pending(job: PendingJob) -> Value {
-    host(HostKind::Pending, HostData::Pending(job))
-}
-
-/// Takes pending HTTP work out of a value.
-pub fn take_pending(value: &Value) -> Option<PendingJob> {
-    let Value::Host(object) = value else {
-        return Option::None;
-    };
-    if object.kind != HostKind::Pending {
-        return Option::None;
-    }
-    match &*object.data.borrow() {
-        HostData::Pending(job) => Some(job.clone()),
-        _ => Option::None,
-    }
-}
-
-fn prepare(
-    object: &Rc<HostObject>,
-    request: &RequestState,
-    span: Span,
-) -> Result<PreparedRequest, Diagnostic> {
-    let HostData::Client(client) = &*object.data.borrow() else {
-        return Err(type_error("expected a Client", span));
-    };
-    let url = resolve_url(&client.base, &request.url, span)?;
-    let url = append_query(&url, &request.query);
-    let timeout_secs = request.timeout_secs.unwrap_or(client.timeout_secs);
-    let headers = client
-        .headers
-        .iter()
-        .chain(request.headers.iter())
-        .cloned()
-        .collect();
-    Ok(PreparedRequest {
-        method: request.method.clone(),
-        url,
-        headers,
-        body: request.body.clone(),
-        timeout_secs,
-    })
-}
-
-fn prepare_all(
-    object: &Rc<HostObject>,
-    urls: &Value,
-    span: Span,
-) -> Result<Vec<PreparedRequest>, Diagnostic> {
-    let Value::List(items) = urls else {
-        return Err(type_error("all() expected a list of URLs", span));
-    };
-    items
-        .borrow()
-        .iter()
-        .map(|item| {
-            let url = expect_str(item, "all()", span)?.to_string();
-            let request = RequestState {
-                method: "GET".to_string(),
-                url,
-                query: Vec::new(),
-                headers: Vec::new(),
-                body: Option::None,
-                timeout_secs: Option::None,
-            };
-            prepare(object, &request, span)
-        })
-        .collect()
-}
-
-/// Runs one prepared request on the process HTTP pool.
-pub fn execute_prepared(request: &PreparedRequest) -> Result<FinishedResponse, String> {
-    pool_submit(request.clone())
-}
-
-/// Runs a batch through the capped HTTP pool and keeps input order.
-pub fn run_batch(requests: Vec<PreparedRequest>, span: Span) -> Result<Vec<Value>, Diagnostic> {
-    let mut replies = Vec::new();
-    for request in requests {
-        replies.push(pool_enqueue(request));
-    }
-    let mut responses = Vec::new();
-    for reply in replies {
-        let finished = reply
-            .recv()
-            .map_err(|_| http_error("HTTP pool stopped", span))?
-            .map_err(|message| http_error(message, span))?;
-        responses.push(response_value(finished));
+                .map(|request| scope.spawn(|| request.execute()))
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| {
+                    handle
+                        .join()
+                        .unwrap_or_else(|_| Err(Failure::http("HTTP thread panicked")))
+                })
+                .collect::<std::result::Result<Vec<_>, _>>()
+        })?;
+        responses.extend(finished);
     }
     Ok(responses)
 }
 
-/// Builds a response object from finished bytes.
-#[must_use]
-pub fn response_value(response: FinishedResponse) -> Value {
-    host(
-        HostKind::Response,
-        HostData::Response(ResponseState {
-            status: response.status,
-            url: response.url,
-            headers: response.headers,
-            text: response.text,
-        }),
-    )
-}
-
-/// Runs a prepared batch and returns finished responses.
-pub fn execute_prepared_batch(
-    requests: Vec<PreparedRequest>,
-) -> Result<Vec<FinishedResponse>, String> {
-    let mut replies = Vec::new();
-    for request in requests {
-        replies.push(pool_enqueue(request));
-    }
-    let mut responses = Vec::new();
-    for reply in replies {
-        responses.push(
-            reply
-                .recv()
-                .map_err(|_| "HTTP pool stopped".to_string())??,
-        );
-    }
-    Ok(responses)
-}
-
-/// Completes pending work on the current thread.
-pub fn finish_pending(job: PendingJob, span: Span) -> Result<Value, Diagnostic> {
-    match job {
-        PendingJob::One(request) => {
-            let finished =
-                execute_prepared(&request).map_err(|message| http_error(message, span))?;
-            Ok(response_value(finished))
-        }
-        PendingJob::Many(requests) => {
-            let responses = run_batch(requests, span)?;
-            Ok(Value::List(Rc::new(RefCell::new(responses))))
-        }
-    }
-}
-
-struct PoolJob {
-    request: PreparedRequest,
-    reply: std::sync::mpsc::Sender<Result<FinishedResponse, String>>,
-}
-
-struct Pool {
-    sender: std::sync::mpsc::Sender<PoolJob>,
-    receiver: std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<PoolJob>>>,
-    threads: std::sync::atomic::AtomicUsize,
-    busy: std::sync::atomic::AtomicUsize,
-    queued: std::sync::atomic::AtomicUsize,
-    cap: usize,
-}
-
-fn pool() -> &'static Pool {
-    static POOL: std::sync::OnceLock<Pool> = std::sync::OnceLock::new();
-    POOL.get_or_init(|| {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        Pool {
-            sender,
-            receiver: std::sync::Arc::new(std::sync::Mutex::new(receiver)),
-            threads: std::sync::atomic::AtomicUsize::new(0),
-            busy: std::sync::atomic::AtomicUsize::new(0),
-            queued: std::sync::atomic::AtomicUsize::new(0),
-            cap: pool_cap(),
-        }
-    })
-}
-
-fn pool_cap() -> usize {
+/// Requests that one `client.all` runs at the same time.
+pub fn pool_cap() -> usize {
     std::env::var("RSLPYTHON_HTTP_POOL")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -1096,88 +346,327 @@ fn pool_cap() -> usize {
         .unwrap_or(8)
 }
 
-fn pool_enqueue(
-    request: PreparedRequest,
-) -> std::sync::mpsc::Receiver<Result<FinishedResponse, String>> {
-    let pool = pool();
-    let (reply, receiver) = std::sync::mpsc::channel();
-    pool.queued
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let _ = pool.sender.send(PoolJob { request, reply });
-    maybe_grow(pool);
-    receiver
+/// Reads a field or method of an HTTP object.
+pub fn attribute(_: &mut Vm, object: &Rc<HostObject>, name: &str) -> Result {
+    let table = match &*object.data.borrow() {
+        HostData::Client(_) => CLIENT,
+        HostData::Request(_) => REQUEST,
+        HostData::Response(response) => {
+            match name {
+                "status" => return Ok(Value::Int(i64::from(response.status))),
+                "ok" => return Ok(Value::Bool((200..300).contains(&response.status))),
+                "url" => return Ok(Value::str(response.url.as_str())),
+                "text" => return Ok(Value::str(response.text.as_str())),
+                "headers" => {
+                    let mut headers = Dict::default();
+                    for (name, value) in &response.headers {
+                        headers.insert_str(name, Value::str(value.as_str()));
+                    }
+                    return Ok(Value::dict(headers));
+                }
+                _ => {}
+            }
+            RESPONSE
+        }
+        HostData::Pending(_) => {
+            return Err(type_error(format!(
+                "use `await` before reading `{name}` of a network call"
+            )));
+        }
+    };
+    table
+        .iter()
+        .find(|native| native.name == name)
+        .map(|native| bind_method(Value::Host(Rc::clone(object)), Value::Native(native)))
+        .ok_or_else(|| {
+            crate::error::raise(
+                "AttributeError",
+                format!("`{}` object has no attribute `{name}`", object.kind()),
+            )
+        })
 }
 
-fn pool_submit(request: PreparedRequest) -> Result<FinishedResponse, String> {
-    pool_enqueue(request)
-        .recv()
-        .map_err(|_| "HTTP pool stopped".to_string())?
-}
+// Requests --------------------------------------------------------------------------------------
 
-fn maybe_grow(pool: &Pool) {
-    let threads = pool.threads.load(std::sync::atomic::Ordering::SeqCst);
-    let busy = pool.busy.load(std::sync::atomic::Ordering::SeqCst);
-    let queued = pool.queued.load(std::sync::atomic::Ordering::SeqCst);
-    if threads == 0 || (queued > 0 && busy >= threads && threads < pool.cap) {
-        pool.threads
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let receiver = std::sync::Arc::clone(&pool.receiver);
-        std::thread::spawn(move || pool_worker(&receiver));
-    }
-}
-
-fn pool_worker(receiver: &std::sync::Mutex<std::sync::mpsc::Receiver<PoolJob>>) {
-    let pool = pool();
-    loop {
-        let job = {
-            let Ok(guard) = receiver.lock() else {
-                return;
-            };
-            guard.recv()
-        };
-        let Ok(job) = job else {
-            return;
-        };
-        pool.queued
-            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-        pool.busy.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        maybe_grow(pool);
-        let result = execute_raw(&job.request);
-        let _ = job.reply.send(result);
-        pool.busy.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-fn execute_raw(request: &PreparedRequest) -> Result<FinishedResponse, String> {
-    let agent = build_agent(request.timeout_secs);
-    let span = Span::point(0);
-    let mut response = dispatch(
-        &agent,
-        &request.method,
-        &request.url,
-        &request.headers,
-        request.body.as_deref(),
-        span,
-    )
-    .map_err(|diagnostic| diagnostic.message)?;
-    let status = response.status().as_u16();
-    let url = response.get_uri().to_string();
-    let mut headers = Vec::new();
-    for (name, value) in response.headers() {
-        if let Ok(text) = value.to_str() {
-            headers.push((name.as_str().to_string(), text.to_string()));
+impl ClientState {
+    fn new(base: String) -> Self {
+        Self {
+            base,
+            headers: Vec::new(),
+            timeout_secs: DEFAULT_TIMEOUT_SECS,
+            agent: Agent::config_builder()
+                .http_status_as_error(false)
+                .user_agent("RslPython/0.2")
+                .max_redirects(8)
+                .build()
+                .into(),
         }
     }
-    let text = response
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY_BYTES as u64)
-        .read_to_string()
-        .map_err(|error| error.to_string())?;
-    Ok(FinishedResponse {
-        status,
-        url,
-        headers,
-        text,
-    })
+
+    fn prepare(&self, request: &RequestState) -> Result<PreparedRequest> {
+        let mut headers = self.headers.clone();
+        for (name, value) in &request.headers {
+            set_header(&mut headers, name, value);
+        }
+        Ok(PreparedRequest {
+            agent: self.agent.clone(),
+            method: request.method.clone(),
+            url: append_query(&resolve_url(&self.base, &request.url)?, &request.query),
+            headers,
+            body: request.body.clone(),
+            timeout_secs: request.timeout_secs.unwrap_or(self.timeout_secs),
+        })
+    }
+}
+
+impl RequestState {
+    fn new(method: &str, url: &str) -> Self {
+        Self {
+            method: method.to_string(),
+            url: url.to_string(),
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: None,
+            timeout_secs: None,
+        }
+    }
+
+    fn set_json(&mut self, body: String) {
+        self.body = Some(body);
+        set_header(&mut self.headers, "Content-Type", "application/json");
+    }
+}
+
+impl PreparedRequest {
+    /// Sends the request and reads the whole response.
+    pub fn execute(&self) -> std::result::Result<FinishedResponse, Failure> {
+        let failed = |error: ureq::Error| Failure::http(error.to_string());
+        let mut builder = ureq::http::Request::builder()
+            .method(self.method.as_str())
+            .uri(&self.url);
+        for (name, value) in &self.headers {
+            builder = builder.header(name, value);
+        }
+        let timeout = Some(Duration::from_secs(self.timeout_secs));
+        // A body-less POST still announces an empty body.
+        let has_body =
+            self.body.is_some() || matches!(self.method.as_str(), "POST" | "PUT" | "PATCH");
+        let result = if has_body {
+            let request = builder
+                .body(self.body.clone().unwrap_or_default())
+                .map_err(|error| Failure::http(error.to_string()))?;
+            let request = self
+                .agent
+                .configure_request(request)
+                .timeout_global(timeout)
+                .allow_non_standard_methods(true)
+                .build();
+            self.agent.run(request)
+        } else {
+            let request = builder
+                .body(())
+                .map_err(|error| Failure::http(error.to_string()))?;
+            let request = self
+                .agent
+                .configure_request(request)
+                .timeout_global(timeout)
+                .build();
+            self.agent.run(request)
+        };
+        let mut response = result.map_err(failed)?;
+        let headers = response
+            .headers()
+            .iter()
+            .filter_map(|(name, value)| {
+                Some((name.as_str().to_string(), value.to_str().ok()?.to_string()))
+            })
+            .collect();
+        Ok(FinishedResponse {
+            status: response.status().as_u16(),
+            url: response.get_uri().to_string(),
+            headers,
+            text: response
+                .body_mut()
+                .with_config()
+                .limit(MAX_BODY_BYTES)
+                .read_to_string()
+                .map_err(failed)?,
+        })
+    }
+}
+
+fn method(vm: &mut Vm, name: &str, args: &[Value]) -> Result {
+    let client = this_client(args)?;
+    let request = simple_request(name, &args[1..])?;
+    vm.send(&client, request)
+}
+
+/// Builds a request from a URL and either a query dict or a body.
+fn simple_request(method: &str, args: &[Value]) -> Result<RequestState> {
+    let mut request = RequestState::new(method, &text(&args[0], "URL")?);
+    let Some(extra) = option(args, 1) else {
+        return Ok(request);
+    };
+    if !matches!(method, "POST" | "PUT" | "PATCH") {
+        let Value::Dict(items) = extra else {
+            return Err(type_error("query must be a dict"));
+        };
+        for (key, value) in items.borrow().iter() {
+            let pair = (text(key, "query")?.to_string(), scalar(value)?);
+            request.query.push(pair);
+        }
+        return Ok(request);
+    }
+    match extra {
+        Value::Str(body) => request.body = Some(body.to_string()),
+        Value::Dict(_) | Value::List(_) => request.set_json(json::encode(extra, Style::Compact)?),
+        other => {
+            return Err(type_error(format!(
+                "request body must be str, dict, or list, found `{}`",
+                other.type_name()
+            )));
+        }
+    }
+    Ok(request)
+}
+
+fn new_request(args: &[Value]) -> Result {
+    let method = text(&args[0], "Request() method")?.to_ascii_uppercase();
+    if !matches!(
+        method.as_str(),
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
+    ) {
+        return Err(http_error(format!("unsupported HTTP method `{method}`")));
+    }
+    let url = text(&args[1], "Request() URL")?;
+    Ok(host(HostData::Request(RequestState::new(&method, &url))))
+}
+
+fn change_request(args: &[Value], change: impl FnOnce(&mut RequestState)) -> Result {
+    if let HostData::Request(request) = &mut *this_host(args)?.data.borrow_mut() {
+        change(request);
+    }
+    Ok(args[0].clone())
+}
+
+fn with_response(args: &[Value], read: impl FnOnce(&FinishedResponse) -> Result) -> Result {
+    match &*this_host(args)?.data.borrow() {
+        HostData::Response(response) => read(response),
+        _ => Err(type_error("expected a Response")),
+    }
+}
+
+fn this_host(args: &[Value]) -> Result<&Rc<HostObject>> {
+    match &args[0] {
+        Value::Host(object) => Ok(object),
+        other => Err(type_error(format!(
+            "expected an HTTP object, found `{}`",
+            other.type_name()
+        ))),
+    }
+}
+
+fn this_client(args: &[Value]) -> Result<ClientState> {
+    this_host(args)?
+        .client()
+        .ok_or_else(|| type_error("expected a Client"))
+}
+
+fn host(data: HostData) -> Value {
+    Value::Host(Rc::new(HostObject {
+        data: RefCell::new(data),
+    }))
+}
+
+/// Creates a client object.
+pub fn client_value(client: ClientState) -> Value {
+    host(HostData::Client(client))
+}
+
+fn response_value(response: FinishedResponse) -> Value {
+    host(HostData::Response(response))
+}
+
+fn is_web_url(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
+fn resolve_url(base: &str, url: &str) -> Result<String> {
+    if is_web_url(url) {
+        return Ok(url.to_string());
+    }
+    if url.contains("://") {
+        return Err(http_error("only http and https URLs are allowed"));
+    }
+    if base.is_empty() {
+        return Err(http_error("relative URL needs a Client base URL"));
+    }
+    Ok(format!(
+        "{}/{}",
+        base.trim_end_matches('/'),
+        url.trim_start_matches('/')
+    ))
+}
+
+fn append_query(url: &str, query: &[(String, String)]) -> String {
+    let mut out = url.to_string();
+    for (index, (name, value)) in query.iter().enumerate() {
+        out.push(if index > 0 || url.contains('?') {
+            '&'
+        } else {
+            '?'
+        });
+        percent_encode(&mut out, name);
+        out.push('=');
+        percent_encode(&mut out, value);
+    }
+    out
+}
+
+fn percent_encode(out: &mut String, value: &str) {
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+}
+
+fn set_header(headers: &mut Vec<(String, String)>, name: &str, value: &str) {
+    if let Some((_, existing)) = headers
+        .iter_mut()
+        .find(|(known, _)| known.eq_ignore_ascii_case(name))
+    {
+        *existing = value.to_string();
+    } else {
+        headers.push((name.to_string(), value.to_string()));
+    }
+}
+
+fn timeout(value: &Value) -> Result<u64> {
+    u64::try_from(integer(value, "timeout")?)
+        .ok()
+        .filter(|seconds| *seconds > 0)
+        .ok_or_else(|| value_error("timeout must be a positive int"))
+}
+
+fn scalar(value: &Value) -> Result<String> {
+    match value {
+        Value::Str(text) => Ok(text.to_string()),
+        Value::Int(number) => Ok(number.to_string()),
+        Value::Float(number) => Ok(crate::format::float_repr(*number)),
+        Value::Bool(value) => Ok(if *value { "True" } else { "False" }.to_string()),
+        other => Err(type_error(format!(
+            "expected a scalar value, found `{}`",
+            other.type_name()
+        ))),
+    }
+}
+
+/// Reads an optional integer argument.
+pub fn optional_integer(args: &[Value], index: usize, what: &str) -> Result<Option<i64>> {
+    given(args, index)
+        .map(|value| integer(value, what))
+        .transpose()
 }

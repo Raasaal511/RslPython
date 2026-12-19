@@ -1,0 +1,27 @@
+"""Run it and open http://127.0.0.1:8080/users/7?verbose=1"""
+
+import time
+import web
+
+app = web.App()
+users = {7: "Ada"}
+
+@app.get("/users/{id}")
+async def get_user(req):
+    user_id = int(req["params"]["id"])
+    if user_id not in users:
+        raise web.HttpException(404, f"no user {user_id}")
+    return {"id": user_id, "name": users[user_id], "query": req["query"]}
+
+@app.post("/users")
+async def check_user(req):
+    body = req["json"]
+    return {"status": 201, "body": {"name": body["name"].title()}}
+
+@app.get("/slow")
+async def slow(req):
+    # Other requests keep running while this one waits.
+    await time.sleep(1)
+    return "done"
+
+app.run(8080)

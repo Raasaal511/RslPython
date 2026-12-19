@@ -1,0 +1,11 @@
+class Counter:
+    def __init__(self):
+        self.total = 0
+
+    def add(self, n):
+        self.total += n
+
+c = Counter()
+for i in range(500000):
+    c.add(i)
+print(c.total)

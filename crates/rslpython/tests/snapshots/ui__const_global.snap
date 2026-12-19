@@ -1,0 +1,18 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0206] Error: constant `LIMIT` cannot be declared `global` for writing
+   ╭─[ const_global.rspy:3:5 ]
+   │
+ 3 │     global LIMIT
+   │     ───┬──  
+   │        ╰──── constant `LIMIT` cannot be declared `global` for writing
+───╯
+[E0206] Error: cannot reassign constant `LIMIT`
+   ╭─[ const_global.rspy:4:13 ]
+   │
+ 4 │     LIMIT = 2
+   │             ┬  
+   │             ╰── cannot reassign constant `LIMIT`
+───╯

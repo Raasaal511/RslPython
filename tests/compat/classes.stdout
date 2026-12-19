@@ -1,0 +1,9 @@
+C>A>B>base x b X 8 Base('z') 2
+[Base('x'), Base('x')] {'k': Base('x')} True True C
+<4,6> <3,6> <3,6> True False 2 2 False 6 True <-1,-2>
+['<1,0>', '<2,0>', '<3,0>'] True
+[1, 2, 3] 10 [1, 2] 5
+1 2 3
+6 False 7
+ro
+False
