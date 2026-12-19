@@ -1,6 +1,7 @@
 # Installs RslPython on Windows:
 #   irm https://raw.githubusercontent.com/Raasaal511/RslPython/main/scripts/install.ps1 | iex
-# RSLPYTHON_VERSION selects a release such as v0.2.0, RSLPYTHON_INSTALL_DIR selects the folder.
+# RSLPYTHON_VERSION selects a release such as v0.2.0, RSLPYTHON_INSTALL_DIR selects the folder,
+# RSLPYTHON_RELEASES replaces the address of the releases, for example with a mirror.
 
 & {
     $ErrorActionPreference = 'Stop'
@@ -9,7 +10,11 @@
     [Net.ServicePointManager]::SecurityProtocol =
         [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $releases = 'https://github.com/Raasaal511/RslPython/releases'
+    $releases = if ($env:RSLPYTHON_RELEASES) {
+        $env:RSLPYTHON_RELEASES
+    } else {
+        'https://github.com/Raasaal511/RslPython/releases'
+    }
     $file = 'rslpython-x86_64-pc-windows-msvc.exe'
     $url = if ($env:RSLPYTHON_VERSION -and $env:RSLPYTHON_VERSION -ne 'latest') {
         "$releases/download/$env:RSLPYTHON_VERSION/$file"

@@ -4,6 +4,11 @@ on:
   push:
     tags:
       - "v*"
+    # Changes of the release itself are tried without publishing.
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - scripts/install.*
 
 permissions:
   contents: read
@@ -46,14 +51,57 @@ jobs:
         run: |
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/rslpython${{ matrix.suffix }}" "dist/$FILE"
-          test "$("dist/$FILE" --version | tr -d '\r')" = "rslpython ${GITHUB_REF_NAME#v}"
+          version="$("dist/$FILE" --version | tr -d '\r')"
+          echo "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$version" = "rslpython ${GITHUB_REF_NAME#v}"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
           path: dist/*
 
-  publish:
+  install:
+    name: install on ${{ matrix.os }}
     needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      RSLPYTHON_VERSION: trial
+      RSLPYTHON_RELEASES: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: site/download/trial
+          merge-multiple: true
+      - name: Install with the shell script
+        if: runner.os != 'Windows'
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory site &
+          sleep 2
+          bash scripts/install.sh
+          "$HOME/.local/bin/rslpython" examples/hello.rspy
+      - name: Install with Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $arguments = '-m http.server 8000 --bind 127.0.0.1 --directory site'
+          Start-Process -NoNewWindow python $arguments
+          Start-Sleep 3
+          # The same way as in the README: a string, not a file.
+          Get-Content -Raw scripts/install.ps1 | Invoke-Expression
+          rslpython examples/hello.rspy
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($userPath -notlike '*\Programs\rslpython*') { throw "not in PATH: $userPath" }
+
+  publish:
+    needs: install
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -75,30 +123,3 @@ jobs:
         with:
           body_path: notes.md
           files: dist/*
-
-  install:
-    name: install on ${{ matrix.os }}
-    needs: publish
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    env:
-      RSLPYTHON_VERSION: ${{ github.ref_name }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install with the shell script
-        if: runner.os != 'Windows'
-        run: |
-          bash scripts/install.sh
-          "$HOME/.local/bin/rslpython" examples/hello.rspy
-      - name: Install with Windows PowerShell
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          ./scripts/install.ps1
-          rslpython examples/hello.rspy
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-          if ($userPath -notlike '*\Programs\rslpython*') { throw "not in PATH: $userPath" }
