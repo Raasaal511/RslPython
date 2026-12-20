@@ -64,6 +64,9 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build
         run: cargo build --release --locked -p rslpython
+      - name: Time zones for CPython, which Windows does not have
+        if: runner.os == 'Windows'
+        run: python -m pip install tzdata
       - name: Compare with CPython
         run: python scripts/compat.py
       - name: Benchmarks print correct results
