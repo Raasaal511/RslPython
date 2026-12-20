@@ -315,13 +315,13 @@ fn micros_since_epoch(time: SystemTime) -> Option<i64> {
 
 /// Creates a directory that only its owner can use. On Unix the mode is set while it is made.
 fn make_private_dir(path: &Path) -> io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
+        fs::DirBuilder::new().mode(0o700).create(path)
     }
-    builder.create(path)
+    #[cfg(not(unix))]
+    fs::create_dir(path)
 }
 
 /// Creates a new private directory in the system's temporary directory and returns its path.

@@ -1,7 +1,7 @@
 # RslPython
 
 [![CI](https://github.com/Raasaal511/RslPython/actions/workflows/ci.yml/badge.svg)](https://github.com/Raasaal511/RslPython/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.2.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **English** | [Русский](README.ru.md)
@@ -22,7 +22,7 @@ app.run(8080)
 
 That is the whole program: no packages, no virtual environment, no separate server.
 
-> **Version 0.2.0.** The project is young and experimental. It fits learning, prototypes, and small internal services. The language still changes, see the [limits](#limits) and the [changelog](CHANGELOG.md).
+> **Version 0.3.0.** RslPython is made for HTTP APIs, internal services, and command-line tools. Every change is tested on Linux, macOS, and Windows, and its behavior is compared with CPython. Until version 1.0, releases may contain incompatible changes, and the [changelog](CHANGELOG.md) marks each of them. Read the [limits](#limits) before you use it in production.
 
 ## Contents
 
@@ -55,7 +55,7 @@ That is the whole program: no packages, no virtual environment, no separate serv
 - computation on several cores
 - learning how languages work: the lexer, parser, type checker, bytecode, and virtual machine are small separate crates
 
-It is **not** a fit yet when you need PyPI libraries (Django, NumPy, SQLAlchemy), a database driver, or years of proven stability. Use CPython there.
+It is **not** a fit yet when you need PyPI libraries (Django, NumPy, SQLAlchemy), a database other than Postgres, or years of proven stability. Use CPython there.
 
 ## Install
 
@@ -120,7 +120,7 @@ The extension in [`editors/vscode`](editors/vscode) highlights `.rspy` files, sh
 ### Check and uninstall
 
 ```bash
-rslpython --version      # rslpython 0.2.0
+rslpython --version      # rslpython 0.3.0
 rm ~/.local/bin/rslpython # uninstall on macOS and Linux
 ```
 

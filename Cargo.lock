@@ -1259,14 +1259,14 @@ dependencies = [
 
 [[package]]
 name = "rsl_ast"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rsl_diagnostics",
 ]
 
 [[package]]
 name = "rsl_bytecode"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
  "rsl_ast",
@@ -1276,7 +1276,7 @@ dependencies = [
 
 [[package]]
 name = "rsl_compiler"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
  "rsl_ast",
@@ -1289,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "rsl_diagnostics"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anstream",
  "ariadne",
@@ -1297,7 +1297,7 @@ dependencies = [
 
 [[package]]
 name = "rsl_lexer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
  "rsl_diagnostics",
@@ -1305,7 +1305,7 @@ dependencies = [
 
 [[package]]
 name = "rsl_parser"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
  "rsl_ast",
@@ -1315,7 +1315,7 @@ dependencies = [
 
 [[package]]
 name = "rsl_types"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
  "rsl_ast",
@@ -1326,7 +1326,7 @@ dependencies = [
 
 [[package]]
 name = "rsl_vm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arrayvec",
  "aws-lc-rs",
@@ -1362,7 +1362,7 @@ dependencies = [
 
 [[package]]
 name = "rslpython"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anstream",
  "clap",

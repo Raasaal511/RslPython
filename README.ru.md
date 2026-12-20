@@ -1,7 +1,7 @@
 # RslPython
 
 [![CI](https://github.com/Raasaal511/RslPython/actions/workflows/ci.yml/badge.svg)](https://github.com/Raasaal511/RslPython/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.2.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [English](README.md) | **Русский**
@@ -22,7 +22,7 @@ app.run(8080)
 
 Это вся программа: без установки пакетов, виртуального окружения и отдельного сервера.
 
-> **Версия 0.2.0.** Проект молодой и экспериментальный. Он подходит для обучения, прототипов и небольших внутренних сервисов. Язык ещё меняется, см. [ограничения](#ограничения) и [список изменений](CHANGELOG.md).
+> **Версия 0.3.0.** RslPython предназначен для HTTP API, внутренних сервисов и инструментов командной строки. Каждое изменение проверяется на Linux, macOS и Windows, а поведение сравнивается с CPython. До версии 1.0 выпуски могут содержать несовместимые изменения, все они отмечены в [списке изменений](CHANGELOG.md). Перед использованием в продакшене прочитай [ограничения](#ограничения).
 
 ## Содержание
 
@@ -55,7 +55,7 @@ app.run(8080)
 - вычисления на нескольких ядрах
 - изучение того, как устроены языки: лексер, парсер, проверка типов, байткод и виртуальная машина лежат в отдельных небольших пакетах
 
-Пока **не** подходит, если нужны библиотеки из PyPI (Django, NumPy, SQLAlchemy), драйвер базы данных или проверенная годами стабильность. Здесь лучше взять CPython.
+Пока **не** подходит, если нужны библиотеки из PyPI (Django, NumPy, SQLAlchemy), база данных кроме Postgres или проверенная годами стабильность. Здесь лучше взять CPython.
 
 ## Установка
 
@@ -120,7 +120,7 @@ cargo install --path crates/rslpython --locked
 ### Проверка и удаление
 
 ```bash
-rslpython --version      # rslpython 0.2.0
+rslpython --version      # rslpython 0.3.0
 rm ~/.local/bin/rslpython # удалить в macOS и Linux
 ```
 

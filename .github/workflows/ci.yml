@@ -58,7 +58,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          # The version that the documentation promises to follow. Texts of errors differ in others.
+          python-version: "3.12"
       - name: Test
         run: cargo test --workspace --locked
       - name: Build

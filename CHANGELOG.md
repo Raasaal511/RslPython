@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-20
 
 - Types `list[int]`, `set[int]`, `dict[str, int]`, `tuple[int, str]`, `tuple[int, ...]`, `str | None`, and `Any`. Errors inside collections name the place, such as `["items"][2]`.
 - The checker knows that `x` is not `None` after `if x is None: return` and similar checks, and reports uses of values that may be `None` (`E0207`).
