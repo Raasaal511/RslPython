@@ -82,9 +82,10 @@ print(digest(r.choices(range(100), k=3000)), digest(r.sample(range(5000), 1000))
 # Distributions
 r = random.Random(11)
 print(r.uniform(1, 5), r.uniform(-1.5, 1.5), r.triangular(), r.triangular(0, 10, 3), r.triangular(5, 5), r.triangular(0, 1, 0.9))
-print(r.gauss(), r.gauss(10, 2), r.gauss(0, 1), r.normalvariate(), r.normalvariate(5, 0.5), r.lognormvariate(0, 1))
-print(r.expovariate(), r.expovariate(0.1), r.expovariate(-3), r.vonmisesvariate(1, 4), r.vonmisesvariate(0, 0))
-print(r.gammavariate(0.5, 1), r.gammavariate(1, 2), r.gammavariate(2.5, 1), r.gammavariate(10, 0.1), r.betavariate(2, 3), r.paretovariate(3), r.weibullvariate(1, 1.5))
+# The last digit of `sin` and `log` depends on the system.
+print(*[round(x, 12) for x in [r.gauss(), r.gauss(10, 2), r.gauss(0, 1), r.normalvariate(), r.normalvariate(5, 0.5), r.lognormvariate(0, 1)]])
+print(*[round(x, 12) for x in [r.expovariate(), r.expovariate(0.1), r.expovariate(-3), r.vonmisesvariate(1, 4), r.vonmisesvariate(0, 0)]])
+print(*[round(x, 12) for x in [r.gammavariate(0.5, 1), r.gammavariate(1, 2), r.gammavariate(2.5, 1), r.gammavariate(10, 0.1), r.betavariate(2, 3), r.paretovariate(3), r.weibullvariate(1, 1.5)]])
 print(digest([int(r.gauss() * 1000000) for i in range(2000)]), digest([int(r.normalvariate() * 1000000) for i in range(500)]))
 print(digest([int(r.expovariate(1.5) * 1000000) for i in range(2000)]), digest([int(r.gammavariate(3, 2) * 1000000) for i in range(500)]))
 
