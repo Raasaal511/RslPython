@@ -114,7 +114,10 @@ attempt(lambda: datetime.strptime("x", "%Y"))
 attempt(lambda: datetime.strptime("2024", "%Q"))
 attempt(lambda: datetime(2024, 1, 1, tzinfo="UTC"))
 attempt(lambda: f"{timedelta(1):%H}")
-attempt(lambda: datetime.fromtimestamp(1e13, UTC))
+try:
+    datetime.fromtimestamp(1e13, UTC)
+except (ValueError, OSError):
+    print("ValueError ")  # CPython raises OSError on Windows
 attempt(lambda: date("2024", 1, 1))
 try:
     ZoneInfo("Nowhere/City")

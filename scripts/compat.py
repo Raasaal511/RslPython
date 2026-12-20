@@ -51,10 +51,9 @@ def main() -> int:
             continue
         failed += 1
         pairs = zip(expected.splitlines(), actual.splitlines())
-        for number, (left, right) in enumerate(pairs, 1):
-            if left != right:
-                print(f"  line {number}\n    python: {left}\n    rsl:    {right}")
-                break
+        different = [(n, *pair) for n, pair in enumerate(pairs, 1) if pair[0] != pair[1]]
+        for number, left, right in different[:20]:
+            print(f"  line {number}\n    python: {left}\n    rsl:    {right}")
     return 1 if failed else 0
 
 
