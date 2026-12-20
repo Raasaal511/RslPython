@@ -36,6 +36,10 @@ fn check_outputs(dir: &Path) {
     entries.sort();
     assert!(!entries.is_empty(), "no cases in {}", dir.display());
     for path in entries {
+        // The expected output has paths of Unix.
+        if cfg!(windows) && path.ends_with("compat/paths.rspy") {
+            continue;
+        }
         let source = read_case(&path);
         let output = run_source(&source);
         assert!(

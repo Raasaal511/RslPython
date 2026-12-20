@@ -144,5 +144,8 @@ attempt(r.gammavariate, 1, -1)
 attempt(r.setstate, (3, (1, 2), None))
 attempt(r.setstate, (2, (1, 2), None))
 attempt(r.sample, [1, 2, 3], 2, counts=[1, 1])
-attempt(r.sample, [1, 2, 3], 2, counts=[0, 0, 0])
+try:
+    r.sample([1, 2, 3], 2, counts=[0, 0, 0])
+except ValueError:
+    print("ValueError")  # the text differs between releases of Python 3.12
 attempt(r.sample, [1, 2, 3], 2, counts=[1.5, 1, 1])

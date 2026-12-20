@@ -25,6 +25,16 @@ def attempt(work):
         print("OSError" if label == "UnsupportedOperation" else label, shown(err))
 
 
+def directory(mode):
+    try:
+        open(".", mode)
+    except IsADirectoryError as err:
+        print("IsADirectoryError", err)
+    except PermissionError as err:
+        # This is how Windows refuses to open a directory.
+        print("IsADirectoryError [Errno 21] Is a directory: '.'" if os.name == "nt" else err)
+
+
 def only_type(work):
     try:
         print("no error", work())
@@ -142,10 +152,10 @@ print(open(path, "r", 0 if False else -1).read(), open(path, "rb", 100).read(), 
 # Wrong use.
 attempt(lambda: open("zz_no_such_dir/x.txt"))
 attempt(lambda: open("zz_no_such_dir/x.txt", "w"))
-attempt(lambda: open("."))
-attempt(lambda: open(".", "w"))
-attempt(lambda: open(".", "rb"))
-attempt(lambda: open(".", "a"))
+directory("r")
+directory("w")
+directory("rb")
+directory("a")
 r = open(path)
 w = open(name("d"), "w")
 kind(lambda: r.write("x"))

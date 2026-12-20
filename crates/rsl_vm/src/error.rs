@@ -132,11 +132,26 @@ pub fn io_error(path: &str, error: &std::io::Error) -> Box<Raise> {
     let message = error.raw_os_error().map_or_else(
         || format!("{text}: {path}"),
         |code| {
+            if cfg!(windows)
+                && let Some((code, text)) = posix_error(error.kind())
+            {
+                return format!("[Errno {code}] {text}: '{path}'");
+            }
             let text = text.trim_end_matches(&format!(" (os error {code})"));
             format!("[Errno {code}] {text}: '{path}'")
         },
     );
     raise(kind, message)
+}
+
+/// Number and text that `open` of Python shows on Windows instead of those of the system.
+const fn posix_error(kind: ErrorKind) -> Option<(i32, &'static str)> {
+    Some(match kind {
+        ErrorKind::NotFound => (2, "No such file or directory"),
+        ErrorKind::PermissionDenied => (13, "Permission denied"),
+        ErrorKind::AlreadyExists => (17, "File exists"),
+        _ => return None,
+    })
 }
 
 impl Raise {

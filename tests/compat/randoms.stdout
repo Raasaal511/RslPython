@@ -108,5 +108,5 @@ ValueError gammavariate: alpha and beta must be > 0.0
 ValueError state vector is the wrong size
 ValueError state vector is the wrong size
 ValueError The number of counts does not match the population
-ValueError Total of counts must be greater than zero
+ValueError
 TypeError Counts must be integers
