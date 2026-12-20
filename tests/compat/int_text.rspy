@@ -1,0 +1,19 @@
+# Texts that `int` reads, and the ones it refuses.
+texts = ["5", " 5\n", "+5", "-5", "- 5", "--5", "", " ", "_5", "5_", "5_0", "5__0", "0x1f", "0X_1f", "0x__1", "0x", "0b101", "0o17", "010", "00", "0_0", "1f", "z", "٣٤", "²", "½", "1.5", "é", "99999999999999999999", "-0", "\u20035", "0b_1", "b1", "0b1"]
+for text in texts:
+    results = []
+    for base in [10, 0, 2, 8, 16, 36]:
+        try:
+            results.append(int(text, base))
+        except ValueError as err:
+            results.append(str(err)[-12:])
+    print(repr(text), results)
+for base in [1, 37, -1]:
+    try:
+        print(int("1", base))
+    except ValueError as err:
+        print(err)
+try:
+    int("a\nb")
+except ValueError as err:
+    print(err)

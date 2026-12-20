@@ -1,0 +1,70 @@
+found 2
+missing 7
+missing 7
+found c
+found 4
+reached zero 0
+done broke at 7
+never ran, else runs
+[0, 2, 4, 'else']
+returned
+from else 2
+inner else [1, 2]
+inner break 3
+outer break
+inner else [1, 2]
+inner else [3, 4]
+outer else
+outer else
+1
+(2, 3) (2, 3)
+[('finally', 'none', 0), ('finally', 'none', 1), ('else', 'none')]
+[('finally', 'break', 0)]
+[('finally', 'continue', 0), ('finally', 'continue', 1), ('else', 'continue')]
+else done
+finally none
+finally break
+caught from else
+finally raise
+enter 0
+exit 0
+enter 1
+exit 1
+enter 0
+exit 0
+enter 1
+exit 1
+enter 2
+exit 2
+else after with
+enter else
+inside else
+exit else
+key 1
+else sees 6
+6
+else sees nothing
+unbound
+late is unbound after break
+set in else
+else, seen: unbound
+after: unbound
+else, seen: 1
+after: 1
+none negative negative none negative
+2
+total unbound
+['all small'] []
+rest 3
+exhausted
+total 6 3
+module while else 0
+x -2
+1020 5950
+182 2 1998002
+[0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
+empty else
+ab end
+b
+while False else
+4 []

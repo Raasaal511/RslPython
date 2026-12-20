@@ -1,0 +1,11 @@
+from dataclasses import dataclass
+from . import VERSION
+from .db.store import save
+@dataclass
+class User:
+    id: int
+    tags: list[str]
+def total(xs):
+    return sum(xs)
+def name():
+    return __name__ + VERSION + save()

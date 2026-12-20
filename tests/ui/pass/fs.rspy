@@ -1,0 +1,151 @@
+import fs
+from datetime import UTC, datetime, timedelta
+
+
+def slash(path):
+    return path.replace("\\", "/")
+
+
+def error_name(work):
+    try:
+        work()
+        return "no error"
+    except Exception as err:
+        return type(err).__name__
+
+
+def error_text(work):
+    try:
+        work()
+        return "no error"
+    except Exception as err:
+        return str(err)
+
+
+root = fs.temp_dir()
+other = fs.temp_dir()
+print(fs.is_dir(root), fs.is_file(root), fs.exists(root), fs.list_dir(root))
+print(root != other, fs.name(root).startswith("rsl-"))
+
+a = fs.join(root, "a.txt")
+fs.write(a, "hello\n")
+print(repr(fs.read(a)))
+fs.append(a, "world")
+print(repr(fs.read(a)))
+print(fs.size(a), fs.is_file(a), fs.is_dir(a))
+print(fs.write(a, "x"), fs.read(a))
+created = fs.join(root, "new.txt")
+fs.append(created, "first")
+print(fs.read(created), fs.exists(created))
+
+raw = fs.join(root, "raw.bin")
+fs.write(raw, b"\x00\xffabc")
+fs.append(raw, b"!")
+print(fs.read_bytes(raw), fs.size(raw))
+uni = fs.join(root, "данные-é.txt")
+fs.write(uni, "Привет")
+print(fs.read(uni), fs.size(uni))
+
+missing = fs.join(root, "missing.txt")
+print(error_name(lambda: fs.read(missing)))
+print(error_name(lambda: fs.read_bytes(missing)))
+print(error_name(lambda: fs.size(missing)))
+print(error_name(lambda: fs.modified(missing)))
+print(error_name(lambda: fs.remove(missing)))
+print(error_name(lambda: fs.list_dir(missing)))
+print(error_name(lambda: fs.walk(missing)))
+print(error_name(lambda: fs.write(fs.join(root, "no-dir", "x"), "y")))
+print(fs.exists(missing), fs.is_file(missing), fs.is_dir(missing))
+
+sub = fs.join(root, "sub")
+fs.make_dir(sub)
+print(error_name(lambda: fs.remove(sub)))
+print("use remove_dir" in error_text(lambda: fs.remove(sub)))
+print(error_name(lambda: fs.remove_dir(a)))
+print(error_name(lambda: fs.remove_dir(missing)))
+fs.write(fs.join(sub, "inner.txt"), "x")
+print(error_name(lambda: fs.remove_dir(sub)))
+print(error_name(lambda: fs.make_dir(a)))
+print(error_name(lambda: fs.make_dir(fs.join(root, "x", "y"), False)))
+print(error_name(lambda: fs.make_dir(sub, False)))
+print(fs.make_dir(sub))
+fs.make_dir(fs.join(root, "p", "q", "r"))
+print(fs.is_dir(fs.join(root, "p", "q", "r")))
+empty = fs.join(root, "empty")
+fs.make_dir(empty)
+fs.remove_dir(empty)
+print(fs.exists(empty))
+fs.remove_dir(sub, recursive=True)
+print(fs.exists(sub))
+
+print(error_text(lambda: fs.read(1)))
+print(error_text(lambda: fs.remove_dir(root, "yes")))
+print(error_text(lambda: fs.make_dir(root, 0)))
+print(error_text(lambda: fs.join("a", 2)))
+print(error_text(lambda: fs.list_dir(1)))
+print(error_name(lambda: fs.join("a", "b", "c", "d", "e", "f", "g")))
+
+src = fs.join(root, "missing-source-zq.txt")
+ok = fs.join(root, "exists-ok-zq.txt")
+fs.write(ok, "data")
+dst = fs.join(root, "target-zq.txt")
+print(error_name(lambda: fs.rename(src, dst)))
+print("missing-source-zq" in error_text(lambda: fs.rename(src, dst)), "target-zq" in error_text(lambda: fs.rename(src, dst)))
+print(error_name(lambda: fs.copy(src, dst)))
+print("missing-source-zq" in error_text(lambda: fs.copy(src, dst)))
+bad = fs.join(root, "no-dir-zq", "t.txt")
+print(error_name(lambda: fs.rename(ok, bad)))
+print("no-dir-zq" in error_text(lambda: fs.rename(ok, bad)), "exists-ok-zq" in error_text(lambda: fs.copy(ok, bad)))
+
+fs.write(dst, "old")
+fs.rename(ok, dst)
+print(fs.read(dst), fs.exists(ok))
+copied = fs.join(root, "copy.txt")
+fs.copy(dst, copied)
+print(fs.read(copied), fs.read(dst))
+fs.copy(raw, fs.join(root, "raw-copy.bin"))
+print(fs.read_bytes(fs.join(root, "raw-copy.bin")) == fs.read_bytes(raw))
+print(error_name(lambda: fs.copy(dst, dst)), fs.read(dst))
+fs.remove(copied)
+print(fs.exists(copied))
+
+tree = fs.join(root, "tree")
+fs.make_dir(fs.join(tree, "b", "d"))
+fs.make_dir(fs.join(tree, "ж"))
+fs.write(fs.join(tree, "a.txt"), "1")
+fs.write(fs.join(tree, "b", "c.txt"), "22")
+fs.write(fs.join(tree, "b", "d", "e.txt"), "333")
+fs.write(fs.join(tree, "ж", "é.txt"), "4444")
+print(fs.walk(tree))
+print(fs.walk(fs.join(tree, "b")))
+print(fs.walk(fs.join(root, "p")))
+print(fs.list_dir(tree))
+print(fs.list_dir(fs.join(tree, "b")))
+print(fs.size(fs.join(tree, "ж", "é.txt")), fs.is_dir(fs.join(tree, "b")))
+
+names = fs.join(root, "names")
+fs.make_dir(names)
+for name in ["z.txt", "é.txt", "Ä.txt", "a.txt"]:
+    fs.write(fs.join(names, name), "")
+print(fs.list_dir(names))
+
+now = datetime.now(UTC)
+moment = fs.modified(a)
+print(type(moment).__name__, moment.utcoffset() == timedelta(0), moment.year >= 2020)
+print(now - moment < timedelta(minutes=5), moment - now < timedelta(minutes=5))
+
+for path in ["a/b.txt", "a/b/", "/", "", "a/..", "a.tar.gz"]:
+    print(repr(path), repr(fs.name(path)))
+for path in ["a/b.txt", "a.tar.gz", ".bashrc", "a.", "..", "noext", "x/.hidden.d", "file.TXT"]:
+    print(repr(path), repr(fs.stem(path)), repr(fs.suffix(path)))
+for path in ["a/b.txt", "a", "/", "/a", "a/b/", "", "..", "a/.."]:
+    print(repr(slash(fs.parent(path))))
+print(repr(slash(fs.join("a", "b.txt"))))
+print(repr(slash(fs.join("a", "b", "c", "d", "e", "f"))))
+print(repr(slash(fs.join("a", "/b", "c"))))
+print(repr(slash(fs.join("a", "b", "/c", "d"))))
+print(repr(slash(fs.join("a", ""))))
+
+fs.remove_dir(root, recursive=True)
+fs.remove_dir(other)
+print(fs.exists(root), fs.exists(other))

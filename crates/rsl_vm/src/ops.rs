@@ -6,13 +6,17 @@ use std::rc::Rc;
 
 use rsl_bytecode::{BinaryOp, UnaryOp};
 
+use crate::bytes;
+use crate::datetime;
 use crate::dict::Dict;
-use crate::error::{Raised, Result, raise, type_error, value_error};
+use crate::error::{Raise, Raised, Result, raise, type_error, value_error};
 use crate::format::{float_repr, str_repr};
 use crate::http;
-use crate::interp::{Vm, bind_method, range_iter};
-use crate::methods::find_method;
+use crate::interp::{Vm, bind_method, matches_type, range_iter, wrong_field};
+use crate::methods::{find_method, static_attribute};
 use crate::number::{Number, arithmetic};
+use crate::percent::{self, Missing};
+use crate::shape;
 use crate::value::{
     Class, DescriptorKind, Instance, Iter, ModuleKind, ModuleObject, Range, Str, Sym, Value,
 };
@@ -57,6 +61,12 @@ impl Vm {
             (BinaryOp::Add, Value::Tuple(a), Value::Tuple(b)) => {
                 Some(Value::tuple(a.iter().chain(b.iter()).cloned().collect()))
             }
+            (BinaryOp::Add, Value::Bytes(a), Value::Bytes(b)) => {
+                Some(bytes::value([&***a, &***b].concat()))
+            }
+            (_, Value::Moment(_), _) | (_, _, Value::Moment(_)) => {
+                datetime::arithmetic(op, left, right)?
+            }
             (BinaryOp::Mul, Value::Int(count), items)
             | (BinaryOp::Mul, items, Value::Int(count)) => repeat(items, *count)?,
             (BinaryOp::Mul, Value::Str(_) | Value::List(_) | Value::Tuple(_), Value::Big(_))
@@ -65,12 +75,22 @@ impl Vm {
             }
             (BinaryOp::Mul, Value::Bool(count), items)
             | (BinaryOp::Mul, items, Value::Bool(count)) => repeat(items, i64::from(*count))?,
+            // Text formats its right side first, even when that is a user object.
+            (BinaryOp::Mod, Value::Str(template), values) => Some(Value::str(percent::format(
+                self,
+                template,
+                values,
+                Missing::Raise,
+            )?)),
             (BinaryOp::BitOr, Value::Dict(a), Value::Dict(b)) => {
                 let mut merged = a.borrow().clone();
                 for (key, value) in b.borrow().iter() {
                     merged.insert(key.clone(), value.clone())?;
                 }
                 Some(Value::dict(merged))
+            }
+            (BinaryOp::BitOr, left, right) if let Some(value) = shape::union(left, right) => {
+                Some(value)
             }
             (_, Value::Set(a), Value::Set(b)) => set_operation(op, &a.borrow(), &b.borrow())?,
             _ => None,
@@ -143,6 +163,15 @@ impl Vm {
             }
             _ => {}
         }
+        if let Value::Moment(moment) = value
+            && let Some(negative) = datetime::negate(moment)
+        {
+            match op {
+                UnaryOp::Minus => return Ok(negative),
+                UnaryOp::Plus => return Ok(value.clone()),
+                _ => {}
+            }
+        }
         let (symbol, name) = match op {
             UnaryOp::Minus => ("-", "__neg__"),
             UnaryOp::Plus => ("+", "__pos__"),
@@ -181,6 +210,7 @@ impl Vm {
     pub fn length(&mut self, value: &Value) -> Result<i64> {
         let length = match value {
             Value::Str(text) => text.char_count(),
+            Value::Bytes(bytes) => bytes.len(),
             Value::List(items) => items.borrow().len(),
             Value::Tuple(items) => items.len(),
             Value::Dict(items) | Value::Set(items) => items.borrow().len(),
@@ -226,6 +256,11 @@ impl Vm {
         }
         match (left, right) {
             (Value::Str(a), Value::Str(b)) => return Ok(holds((***a).cmp(&***b))),
+            (Value::Bytes(a), Value::Bytes(b)) => return Ok(holds(a.cmp(b))),
+            (Value::Moment(a), Value::Moment(b)) => {
+                let ordering = datetime::order(a, b);
+                return ordering.map(holds).ok_or_else(|| datetime::no_order(a, b));
+            }
             (Value::List(a), Value::List(b)) => {
                 let (a, b) = (a.borrow().clone(), b.borrow().clone());
                 return self.compare_items(op, &a, &b);
@@ -349,6 +384,7 @@ impl Vm {
                     other.type_name()
                 ))),
             },
+            Value::Bytes(value) => bytes::contains(value, item),
             Value::Range(range) => Ok(match item.number() {
                 Some(Number::Int(value)) => in_range(range, value),
                 _ => false,
@@ -392,6 +428,7 @@ impl Vm {
                 let found = items.borrow().get(index)?.cloned();
                 found.ok_or_else(|| self.key_error(index))
             }
+            Value::Type(base) => shape::subscript(*base, index),
             Value::Str(text) => {
                 let index = position(index, text.char_count(), "string")?;
                 if text.is_ascii() {
@@ -403,6 +440,10 @@ impl Vm {
                         .map_or_else(String::new, String::from),
                 ))
             }
+            Value::Bytes(bytes) => {
+                let index = position(index, bytes.len(), "bytes")?;
+                Ok(Value::Int(bytes[index].into()))
+            }
             Value::Range(range) => {
                 let length = usize::try_from(range.len()).unwrap_or(0);
                 let index = position(index, length, "range")?;
@@ -412,6 +453,7 @@ impl Vm {
             Value::Instance(_) if let Some(function) = class_method(target, "__getitem__") => {
                 self.call(&function, vec![target.clone(), index.clone()])
             }
+            Value::Host(object) => object.subscript(index),
             _ => Err(type_error(format!(
                 "cannot index `{}` with `{}`",
                 target.type_name(),
@@ -504,7 +546,14 @@ impl Vm {
             Value::Super(proxy) => return self.super_attr(&proxy.receiver, &proxy.owner, name),
             Value::Module(module) => self.module_attr(module, name),
             Value::Host(object) => return http::attribute(self, object, text),
-            Value::Type(kind) => find_method(*kind, text).map(Value::Native),
+            Value::Type(kind) => {
+                let own = match (kind, kind.moment()) {
+                    (_, Some(kind)) => datetime::static_attribute(kind, text),
+                    _ => static_attribute(*kind, text),
+                };
+                own.or_else(|| find_method(*kind, text).map(Value::Native))
+            }
+            Value::Moment(moment) if let Some(value) = datetime::field(moment, text) => Some(value),
             value => find_method(value.builtin_type(), text)
                 .map(|native| bind_method(value.clone(), Value::Native(native))),
         };
@@ -541,6 +590,13 @@ impl Vm {
             "__class__" => return Ok(Value::Class(Rc::clone(&instance.class))),
             "message" if instance.class.is_exception => {
                 return self.str(target).map(Value::str);
+            }
+            "code" if instance.class.inherits_name("SystemExit") => {
+                let args = instance.field(Sym::new("args"));
+                return Ok(match args {
+                    Some(Value::Tuple(args)) => crate::system::exit_code(&args),
+                    _ => Value::None,
+                });
             }
             "__init__" => {
                 return Ok(bind_method(
@@ -630,9 +686,16 @@ impl Vm {
                         format!("property `{}` cannot be assigned", name.as_str()),
                     ));
                 }
+                if instance.class.guarded.get() {
+                    if instance.class.frozen.get() {
+                        return Err(frozen("assign to", name));
+                    }
+                    check_field(&instance.class, name, &value)?;
+                }
                 Ok(Some(self.add_field(instance, name, value)))
             }
             Value::Class(class) => {
+                check_field(class, name, &value)?;
                 self.set_member(class, name, value);
                 Ok(None)
             }
@@ -648,10 +711,91 @@ impl Vm {
         if let Value::Instance(instance) = target
             && instance.field(name).is_some()
         {
+            if instance.class.frozen.get() {
+                return Err(frozen("delete", name));
+            }
             instance.set_field(name, Value::Undef);
             return Ok(());
         }
         Err(no_attribute(target, name.as_str()))
+    }
+
+    /// Describes a failed `assert` of a test: the message, then pairs of a text and its value.
+    pub fn assert_values(&mut self, equality: bool, values: &[Value]) -> Result<Box<Raise>> {
+        let message = self.str(&values[0])?;
+        let mut raised = raise("AssertionError", message);
+        for [name, value] in values[1..].as_chunks().0 {
+            let name = self.str(name)?;
+            if !name.is_empty() {
+                let value = shorten(self.repr(value)?);
+                let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+                if name != value {
+                    raised.notes.push(format!("{name} is {value}"));
+                }
+            }
+        }
+        if equality && let [_, _, left, _, right] = values {
+            let mut path = String::new();
+            let found = self.difference(left, right, &mut path)?;
+            if let Some(found) = found.filter(|_| !path.is_empty()) {
+                raised
+                    .notes
+                    .push(format!("first difference at {path}: {found}"));
+            } else if let Some(found) = lengths(left, right) {
+                raised.notes.push(found);
+            }
+        }
+        Ok(raised)
+    }
+
+    /// Finds the first place where two values differ, and describes both sides.
+    fn difference(
+        &mut self,
+        left: &Value,
+        right: &Value,
+        path: &mut String,
+    ) -> Result<Option<String>> {
+        if self.equal(left, right)? {
+            return Ok(None);
+        }
+        let pairs: Vec<(String, Value, Value)> = match (left, right) {
+            (Value::List(a), Value::List(b)) => index_pairs(&a.borrow(), &b.borrow()),
+            (Value::Tuple(a), Value::Tuple(b)) => index_pairs(a, b),
+            (Value::Dict(a), Value::Dict(b)) => {
+                let (a, b) = (a.borrow().clone(), b.borrow().clone());
+                let mut pairs = Vec::new();
+                for (key, value) in a.iter() {
+                    if let Some(other) = b.get(key)? {
+                        let key = self.repr(key)?;
+                        pairs.push((format!("[{key}]"), value.clone(), other.clone()));
+                    }
+                }
+                pairs
+            }
+            (Value::Instance(a), Value::Instance(b)) if a.class.id == b.class.id => {
+                let data = a.class.data().unwrap_or_default();
+                data.iter()
+                    .filter_map(|field| {
+                        let name = Sym::new(&field.name);
+                        Some((format!(".{}", field.name), a.field(name)?, b.field(name)?))
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        for (step, left, right) in pairs {
+            let length = path.len();
+            path.push_str(&step);
+            if let Some(found) = self.difference(&left, &right, path)? {
+                return Ok(Some(found));
+            }
+            path.truncate(length);
+        }
+        if let Some(found) = lengths(left, right) {
+            return Ok(Some(found));
+        }
+        let (left, right) = (shorten(self.repr(left)?), shorten(self.repr(right)?));
+        Ok(Some(format!("{left} and {right}")))
     }
 
     // Iteration --------------------------------------------------------------------------------
@@ -663,11 +807,17 @@ impl Vm {
             Value::List(items) => Iter::List(Rc::clone(items), 0),
             Value::Tuple(items) => Iter::Tuple(Rc::clone(items), 0),
             Value::Str(text) => Iter::Str(Rc::clone(text), 0),
+            Value::Bytes(bytes) => Iter::Bytes(Rc::clone(bytes), 0),
             Value::Dict(items) | Value::Set(items) => {
                 let length = items.borrow().len();
                 Iter::Keys(Rc::clone(items), 0, length)
             }
             Value::Iter(_) => return Ok(value.clone()),
+            Value::Host(object) => {
+                let file = object.file().ok_or_else(|| not_iterable(value))?;
+                file.ensure_open()?;
+                Iter::Object(value.clone())
+            }
             Value::Instance(_) => {
                 if let Some(function) = class_method(value, "__iter__") {
                     let iterator = self.call(&function, vec![value.clone()])?;
@@ -729,6 +879,11 @@ impl Vm {
                 let next = text[*offset..].chars().next();
                 *offset += next.map_or(0, char::len_utf8);
                 next.map(Value::str)
+            }
+            Iter::Bytes(bytes, index) => {
+                let byte = bytes.get(*index).map(|byte| Value::Int((*byte).into()));
+                *index += 1;
+                byte
             }
             Iter::Keys(items, position, length) => {
                 let items = items.borrow();
@@ -836,6 +991,7 @@ impl Vm {
     pub fn str(&mut self, value: &Value) -> Result<String> {
         match value {
             Value::Str(text) => Ok(text.to_string()),
+            Value::Moment(moment) => Ok(moment.text()),
             Value::Instance(instance) => {
                 if let Some(function) = class_method(value, "__str__") {
                     return self.call_text(&function, value);
@@ -883,6 +1039,8 @@ impl Vm {
             Value::Big(number) => out.push_str(&number.to_string()),
             Value::Float(number) => out.push_str(&float_repr(*number)),
             Value::Str(text) => out.push_str(&str_repr(text)),
+            Value::Bytes(bytes) => out.push_str(&bytes::repr(bytes)),
+            Value::Moment(moment) => out.push_str(&moment.repr()),
             Value::List(items) => {
                 let address = Rc::as_ptr(items).addr();
                 let items = items.borrow().clone();
@@ -926,13 +1084,18 @@ impl Vm {
                 };
                 out.push_str(&format!("<bound method {name}>"));
             }
-            Value::Type(kind) => out.push_str(&format!("<class '{}'>", kind.name())),
+            Value::Type(kind) => {
+                let module = kind.moment().map(|kind| format!("{}.", kind.module()));
+                let module = module.unwrap_or_default();
+                out.push_str(&format!("<class '{module}{}'>", kind.name()));
+            }
+            Value::Generic(_) => shape::write_type(out, value),
             Value::Class(class) => out.push_str(&format!("<class '{}'>", class.name)),
             Value::Instance(instance) => self.write_instance(out, value, instance)?,
             Value::Super(_) => out.push_str("<super>"),
             Value::Descriptor(_) => out.push_str("<descriptor>"),
             Value::Module(module) => out.push_str(&format!("<module '{}'>", module.name)),
-            Value::Host(object) => out.push_str(&format!("<{}>", object.kind())),
+            Value::Host(object) => out.push_str(&object.describe(self)?),
             Value::Iter(_) => out.push_str("<iterator>"),
         }
         Ok(())
@@ -1091,6 +1254,7 @@ fn repeat(items: &Value, count: i64) -> Result<Option<Value>> {
     let count = usize::try_from(count.max(0)).unwrap_or(usize::MAX);
     let length = match items {
         Value::Str(text) => text.len(),
+        Value::Bytes(bytes) => bytes.len(),
         Value::List(items) => items.borrow().len(),
         Value::Tuple(items) => items.len(),
         _ => return Ok(None),
@@ -1107,6 +1271,7 @@ fn repeat(items: &Value, count: i64) -> Result<Option<Value>> {
     };
     Ok(match items {
         Value::Str(text) => Some(Value::str(text.repeat(count))),
+        Value::Bytes(value) => Some(bytes::value(value.repeat(count))),
         Value::List(items) => Some(Value::list(repeated(&items.borrow()))),
         Value::Tuple(items) => Some(Value::tuple(repeated(items))),
         _ => None,
@@ -1168,6 +1333,7 @@ pub fn position(index: &Value, length: usize, what: &str) -> Result<usize> {
 fn slice(target: &Value, bounds: &[Value; 3]) -> Result {
     let length = match target {
         Value::Str(text) => text.char_count(),
+        Value::Bytes(bytes) => bytes.len(),
         Value::List(items) => items.borrow().len(),
         Value::Tuple(items) => items.len(),
         _ => {
@@ -1188,6 +1354,14 @@ fn slice(target: &Value, bounds: &[Value; 3]) -> Result {
         Value::List(items) => Value::list(pick(&items.borrow())),
         Value::Tuple(items) => Value::tuple(pick(items)),
         Value::Str(text) => Value::str(slice_text(text, start, step, count)),
+        Value::Bytes(value) if step == 1 => {
+            let start = usize::try_from(start).unwrap_or(0);
+            bytes::value(value.slice(start..start + count))
+        }
+        Value::Bytes(value) => {
+            let picked = positions(start, step, count).map(|index| value[index]);
+            bytes::value(picked.collect::<Vec<u8>>())
+        }
         _ => Value::None,
     })
 }
@@ -1265,4 +1439,47 @@ fn no_attribute(value: &Value, name: &str) -> Box<crate::error::Raise> {
         "AttributeError",
         format!("`{}` object has no attribute `{name}`", value.type_name()),
     )
+}
+
+/// Checks a value before it is stored in a declared field.
+pub fn check_field(class: &Class, name: Sym, value: &Value) -> Result<()> {
+    match class.field_type(name) {
+        Some(ty) if !matches_type(value, &ty) => Err(wrong_field(class, name, &ty, value)),
+        _ => Ok(()),
+    }
+}
+
+fn frozen(action: &str, name: Sym) -> Box<Raise> {
+    raise(
+        "FrozenInstanceError",
+        format!("cannot {action} field '{}'", name.as_str()),
+    )
+}
+
+fn index_pairs(left: &[Value], right: &[Value]) -> Vec<(String, Value, Value)> {
+    let pairs = left.iter().zip(right).enumerate();
+    pairs
+        .map(|(index, (a, b))| (format!("[{index}]"), a.clone(), b.clone()))
+        .collect()
+}
+
+/// Cuts a long text for an error message.
+fn shorten(text: String) -> String {
+    const LIMIT: usize = 200;
+    match text.char_indices().nth(LIMIT) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text,
+    }
+}
+
+fn lengths(left: &Value, right: &Value) -> Option<String> {
+    let length = |value: &Value| match value {
+        Value::List(items) => Some(items.borrow().len()),
+        Value::Tuple(items) => Some(items.len()),
+        Value::Bytes(bytes) => Some(bytes.len()),
+        Value::Dict(items) | Value::Set(items) => Some(items.borrow().len()),
+        _ => None,
+    };
+    let (a, b) = (length(left)?, length(right)?);
+    (a != b).then(|| format!("the lengths are {a} and {b}"))
 }

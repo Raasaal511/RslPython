@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0201] Error: `dict[...]` takes a key type and a value type
+   ╭─[ generic_arity.rspy:1:8 ]
+   │
+ 1 │ pairs: dict[str] = {}
+   │        ────┬────  
+   │            ╰────── `dict[...]` takes a key type and a value type
+───╯

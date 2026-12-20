@@ -1,0 +1,15 @@
+# Fields that come from subclasses, other files, and optional values.
+from shop.models import User, register
+from shop.store import first
+
+
+class Boss(User):
+    def greet(self, times: int = 1) -> str:
+        return super().greet(times) + "!"
+
+
+user = register("ann")
+user.extra = 5
+print(user.extra, user.saved, first().home().street)
+boss = Boss("bob", 40)
+print(boss.greet(), boss.age, boss.address is None)

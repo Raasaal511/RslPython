@@ -1,0 +1,12 @@
+{
+  "name": "RslPython",
+  "scopeName": "source.rslpython",
+  "patterns": [
+    {
+      "comment": "The keyword that Python does not have. Everything else is the Python grammar built into VS Code.",
+      "match": "^\\s*(const)\\b(?=\\s+[[:alpha:]_])",
+      "captures": { "1": { "name": "storage.modifier.const.rslpython" } }
+    },
+    { "include": "source.python" }
+  ]
+}

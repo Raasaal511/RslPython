@@ -1,0 +1,31 @@
+0 1 8 8 9 65
+0 3 3 70 1
+5 -5 True True (0, 1)
+(-7, 1) (1180591620717411303424, 1) 12
+b'\xff' b'\x00\xff' b'\x01\x00' b'\x00\x01' b'\x00\x00\x01'
+b'' b'\x00\x00' b'\xff\xff' b'\x80'
+b'\x7f' b'\xff\xff\xff\xff' b'\x00\x00\x00\x00\x00\x00\x00\x00@\x00' b'\xff\xc0\x00\x00\x00\x00\x00\x00\x00\x00'
+258 513 -1 255
+0 -32768 256 1
+148080050112590643456 True -1
+True False True False False True
+(1, 2) (-3, 4) (0, 1) True
+2.5 -0.0 0x1.0000000000000p+0 0x1.0000000000000p-1 -0x1.0000000000000p+1 0x0.0p+0 -0x0.0p+0
+0x1.8000000000000p+0 0x1.999999999999ap-4 0x1.1ccf385ebc8a0p+1023 0x0.0000000000001p-1022 0x1.0000000000000p-1022 0x1.5555555555555p-2
+3.0 3.0 -0.25 30.0 1.0
+inf -inf 0.0 1.0 16.0 5e-324
+True 1.0 1.0000000000000004
+1.0 True
+0.0 1e-323 0.5 skip
+0x1.8000000000000p+0 8.0 1.5 0.375
+can't convert negative int to unsigned
+int too big to convert
+int too big to convert
+length argument must be non-negative
+byteorder must be either 'little' or 'big'
+bytes must be in range(0, 256)
+cannot convert Infinity to integer ratio
+cannot convert NaN to integer ratio
+invalid hexadecimal floating-point string
+invalid hexadecimal floating-point string
+invalid hexadecimal floating-point string

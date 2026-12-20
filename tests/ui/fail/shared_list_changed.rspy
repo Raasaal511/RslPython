@@ -1,0 +1,5 @@
+def poison(items):
+    items.append("x")
+numbers: list[int] = [1]
+poison(numbers)
+last: int = numbers[-1]

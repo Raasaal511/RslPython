@@ -1,0 +1,259 @@
+import re
+
+Any = object
+
+
+def show(m: Any) -> None:
+    if m is None:
+        print(None)
+    else:
+        print(m.span(), m.group(), m.groups(), m.lastindex, m.lastgroup)
+
+
+# Basic functions.
+show(re.match("a+", "aaab"))
+show(re.match("b", "aab"))
+show(re.search("b+", "aabbbc"))
+show(re.fullmatch("a|ab", "ab"))
+show(re.fullmatch("a+", "aab"))
+print(re.findall(r"\d+", "a1b22c333"))
+print(re.findall(r"(\d)(\w)", "1a 2b 3c"))
+print(re.findall(r"(\d)", "1a 2b"))
+print(re.findall(r"(a)|(b)", "ab"))
+print([m.span() for m in re.finditer(r"\w+", "ab cd  ef")])
+print(re.sub(r"\s+", " ", "a   b \n c"))
+print(re.sub("a", "b", "aaaa", 2))
+print(re.sub("a", "b", "aaaa", count=1))
+print(re.subn("a", "b", "aaca"))
+print(re.split(r",\s*", "a, b,c,   d"))
+print(re.split(r"(,)", "a,b,c"))
+print(re.split(r",", "a,b,c", 1))
+print(re.split(r"x", "abc"))
+print(re.escape("a.b*c[d]-e f#g_h~i&j"))
+print(re.escape("é\n\t"))
+re.purge()
+
+# Constants and flags.
+print(int(re.I), int(re.IGNORECASE), int(re.M), int(re.MULTILINE), int(re.S), int(re.DOTALL), int(re.X), int(re.VERBOSE), int(re.A), int(re.ASCII), int(re.U), int(re.UNICODE))
+print(int(re.I | re.M), int(re.compile("a").flags), int(re.compile("a", re.I).flags), int(re.compile("(?s)a").flags))
+print(int(re.compile("a", re.A).flags), int(re.compile("a", re.X | re.M).flags))
+print(re.findall("^a", "a\na\nb", re.M), re.findall("^a", "a\na\nb"))
+print(re.findall("a$", "a\na\nb\na", re.M), re.findall("a$", "a\n"), re.findall("a$", "a\n\n"))
+print(re.findall(r"a\Z", "a\n"), re.findall(r"a\Z", "a"), re.findall(r"a\A", "a"))
+print(re.search("a.b", "a\nb"), re.search("a.b", "a\nb", re.S).span())
+print(re.findall("ABC", "abcABC", re.I), re.findall("[a-c]+", "xABCx", re.I))
+print(re.findall(r"\w+", "héllo wörld", re.A), re.findall(r"\w+", "héllo wörld"))
+print(re.findall(r"\d+", "1٣2", re.A), re.findall(r"\d+", "1٣2"))
+print(re.findall(r"\s", "a\xa0b\x1cc d", re.A), [ord(c) for c in re.findall(r"\s", "a\xa0b\x1cc d")])
+print(re.findall(r"\bé", "é aé"), re.findall(r"é\b", "aé é"))
+print(re.findall(r"(?i)straße", "STRASSE straße STRAßE"))
+print(re.search(r"""
+    (\d+)   # digits
+    \s*     # blank
+    ([a-z]+)  # letters
+""", "x 12  ab", re.X).groups())
+print(re.search("a b # c", "ab", re.X).span())
+print(re.search("a\\ b", "a b", re.X).span(), re.search("a[ ]b", "a b", re.X).span())
+print(re.findall("(?x) a  b", "ab a b"))
+print(re.findall("(?i)a(?-i:b)", "AB Ab ab aB"))
+print(re.findall("(?i:a)b", "AB Ab ab aB"))
+print(re.findall("(?s:.)", "a\n"), re.findall("(?m:^)a", "a\na"))
+print(re.findall("(?a:\\w)+", "éa"), re.findall(r"(?u:\w)+", "éa"))
+
+# Groups and Match objects.
+m = re.search(r"(?P<year>\d{4})-(?P<month>\d\d)(-(?P<day>\d\d))?", "on 2024-05 ok")
+print(m)
+print(m.group(), m.group(0), m.group(1), m.group("month"), m.group(1, 2), m.group("year", 2))
+print(m.groups(), m.groups("x"), m.groupdict(), m.groupdict("x"))
+print(m.start(), m.end(), m.span(), m.start(1), m.end("month"), m.span("day"), m.span(4), m.start(3))
+print(m[0], m[1], m["month"], m[4], m.lastindex, m.lastgroup)
+print(m.string, m.pos, m.endpos, m.re.pattern, bool(m))
+print(m.expand(r"\1/\g<month>/\g<day>|\g<0>|\\"))
+try:
+    m.group(9)
+except IndexError as e:
+    print("IndexError", e)
+try:
+    m.group("nope")
+except IndexError as e:
+    print("IndexError", e)
+try:
+    m[9]
+except IndexError as e:
+    print("IndexError", e)
+print(re.search("(a)(b)?", "a").groups(), re.search("(a)(b)?", "a").group(2))
+print(re.search("((a)(b))", "ab").lastindex, re.search("(a)(b)", "ab").lastindex)
+print(re.search("(a)|(b)", "b").lastindex, re.search("(?P<x>a)|(?P<y>b)", "b").lastgroup)
+print(re.search("(a)()", "a").lastindex, re.search("a", "a").lastindex)
+print(re.search("(?=(a))a", "a").lastindex)
+print(repr(re.search("é+", "aééb")), re.search("é+", "aééb").span())
+print(re.search("b", "aéébaéb").span(), re.findall("b", "éb éb"))
+m = re.search("(.)(.)", "éüx")
+print(m.span(), m.span(2), m.group(2), m.string)
+m = re.compile(r"(?P<a>.)(?P<b>.)?").match("x")
+print(m.groupdict(), m.span("b"), m.start("b"), m.end("b"))
+
+# Pattern objects.
+p = re.compile(r"(?P<first>\w)(\w*)", re.I | re.M)
+print(p, p.pattern, int(p.flags), p.groups, dict(p.groupindex))
+print(re.compile("a+"), re.compile("a", re.A), re.compile("a", re.X | re.S), re.compile("it's"), re.compile('a"b\'c'))
+print(re.compile(re.compile("a")).pattern)
+print(p.match("hello").groups(), p.search("  hello").span(), p.fullmatch("hello").span())
+print(p.findall("hello world"), p.sub(r"\2\1", "hello world"), p.subn(r"<\g<first>>", "hello world"))
+print(p.split("a b", 1), [m.group() for m in p.finditer("hello world")])
+print(re.compile("a").groups, dict(re.compile("a").groupindex))
+q = re.compile(r"\d")
+print(q.search("a1b2", 2).span(), q.search("a1b2", 0, 1), q.search("a1b2", 5), q.match("a1", 1).span())
+print(q.findall("1a2b3", 1), q.findall("1a2b3", 1, 4), q.findall("123", 2, 1), q.findall("123", -5, 99))
+print([m.span() for m in q.finditer("1a2b3", 2)], q.fullmatch("1a", 0, 1).span(), q.fullmatch("1a"))
+print(re.compile("^a").search("ba", 1), re.compile(r"\ba").search("ba", 1), re.compile("(?<=b)a").search("ba", 1).span())
+print(re.compile("a$").search("ab", 0, 1).span(), re.compile("a(?=b)").search("ab", 0, 1))
+m = q.search("a1b", 1, 2)
+print(m.pos, m.endpos, m.span())
+m = q.search("éé1é", 1)
+print(m.pos, m.endpos, m.span())
+print(re.match(re.compile("a"), "ab").span())
+try:
+    re.match(re.compile("a"), "a", re.I)
+except ValueError as e:
+    print("ValueError", e)
+
+# Empty matches.
+print(re.findall("x*", "axb"), re.findall("x*", ""), re.findall("", "abc"))
+print(re.sub("x*", "-", "abxd"), re.sub("", "-", "abc"), re.sub("x*", "-", ""))
+print(re.split("x*", "axb"), re.split("", "abc"), re.split(r"\b", "ab cd"))
+print(re.findall(r"\b", "ab cd"), re.sub(r"\b", "|", "ab cd"), re.sub(r"\B", "|", "ab cd"))
+print(re.findall(r"(?=a)", "aaa"), re.sub(r"(?=a)", "-", "aba"), re.split(r"(?=a)", "baab"))
+print(re.findall("|a", "a"), re.findall("a|", "a"), re.findall("a*?", "aa"), re.findall("a*", "baac"))
+print([m.span() for m in re.finditer("a*", "baac")])
+print(re.sub("a|", "-", "bab"), re.subn("^", ">", "a\nb", flags=re.M), re.sub("$", "!", "a\nb\n"))
+print(re.sub("(?m)^", "> ", "a\nb\n"), re.sub("(?m)$", ";", "a\nb\n"))
+print(re.split(r"(x*)", "axb"), re.split(r"\s*", "a b  c"))
+print(re.findall(r"\B", "ab"), re.findall(r"\B", ""), re.findall(r"\b", ""))
+print(re.sub(r"(a)|b", r"[\1]", "ab"), re.sub("a*", "-", "baac"))
+print(re.sub("x*", "-", "éxé"), [m.span() for m in re.finditer("x*", "éxé")])
+
+# Templates.
+print(re.sub(r"(a)(b)", r"\2\1", "ab"), re.sub(r"(?P<x>a)", r"[\g<x>]", "a"), re.sub(r"(a)", r"\g<1>0", "a"))
+print(re.sub("a", r"\n\t|\\|\.", "a"))
+print(re.sub("a", r"\a\b\f\v\r", "a").encode())
+print(re.sub("a", r"\0", "a").encode(), re.sub("a", r"\101", "a"), re.sub("a", r"\08", "a").encode())
+print(re.sub("(a)|(b)", r"[\2]", "ab"), re.sub("(a)|(b)", r"\g<2>", "ab"), re.sub("a", r"\g<0>\g<0>", "a"))
+print(re.sub("a", "$1", "a"), re.sub("a", "%s", "a"))
+print(re.sub("a", lambda m: m.group().upper() + str(m.start()), "banana"))
+print(re.sub("(?P<w>\\w+)", lambda m: m["w"][::-1], "ab cd"))
+print(re.sub("a", lambda m: "", "aa"))
+print(re.sub(r"\d", lambda m: str(int(m.group()) * 2), "a1b2c3", count=2))
+print(re.sub("x*", lambda m: "<" + m.group() + ">", "axb"))
+print(re.sub("é", lambda m: str(m.span()), "aéé"))
+print(re.sub("(.)", lambda m: str(m.start(1)), "éaé"))
+
+# Replacement errors.
+for template in ["\\2", "\\g<2>", "\\g<x>", "\\g<", "\\g<>", "\\g<1", "\\g", "\\q", "\\g<a-b>", "\\", "\\400", "\\g<-1>", "\\9"]:
+    try:
+        re.sub("(a)", template, "a")
+        print("ok", repr(template))
+    except Exception as e:
+        print(type(e).__name__.replace("PatternError", "error"), repr(template), "->", e)
+try:
+    re.sub("a", 5, "a")
+except TypeError:
+    print("TypeError")
+try:
+    re.sub("a", lambda m: 5, "a")
+except TypeError:
+    print("TypeError")
+try:
+    re.sub("a", "\\2", "b")
+except re.error as e:
+    print("error before the search", e)
+
+# Pattern syntax errors, with CPython's texts.
+for pattern in ["(", ")", "a)", "[", "[]", "[a", "*", "a**", "a*+*", "+a", "^*", "$+", r"\b*", "?", "a{2}{3}", "a{3,2}", "(?P<n", "(?P<>a)",
+                "(?P<1a>x)", "(?P<n>a)(?P<n>b)", "(?P=x)", "(?P>x)", "(?<n>a)", "(?z)", "(?", "(?P", r"\q", r"\8", r"(a)\2", r"(a\1)",
+                r"\x4", r"\u12", r"\U12345678", "[z-a]", r"[a-\d]", r"[\q]", "[\\8]", "a(?i)", "(a)(?i)", "(?i", "(?-i)", "(?-a:x)", "(?au)", "(?L)",
+                "(?#c", "(?(1)a|b)", "(a)(?(1)a|b|c)", "(?(x)a)", "(?(0)a)", "(?<=a*)b", "(?<=a|bc)b", "(?<!ab?)c", "\\", "a|*", "(?i)(?s)a",
+                "(?i:a)(?x:b)", "(?ix-s:a)", "(?i-i:a)", "a{99999999999}", "a{,}", "{", "a{", "a{1", "a{x}", "x{1,2", "(?:", "(?=", "(?P<a>(?P=a))", r"\0", r"\01", r"\012", r"\400"]:
+    try:
+        re.compile(pattern)
+        print("ok", repr(pattern))
+    except re.error as e:
+        print("error", repr(pattern), "->", e)
+    except OverflowError as e:
+        print("OverflowError", repr(pattern), "->", e)
+try:
+    re.compile("a", re.A | re.U)
+except ValueError as e:
+    print("ValueError", e)
+try:
+    re.compile("a", re.L)
+except ValueError as e:
+    print("ValueError", e)
+
+# Valid syntax that the engine translates.
+print(re.findall(r"[\[\]]", "a[b]c"), re.findall(r"[a\-b]+", "a-b"))
+print(re.findall(r"[^]]", "]a"), re.findall(r"[]a]", "]a"), re.findall(r"[a-]", "a-b"), re.findall(r"[-a]", "a-b"))
+print(re.findall(r"[\d\-z]", "1-z"), re.findall(r"[\w.]+", "a.b c"), re.findall(r"[^\W\d]+", "ab1 c"))
+print(re.findall(r"[\b]", "a\x08b"), re.findall("[\\x41-\\x43]+", "ABCD"), re.findall("[\\101]", "A"), re.findall("[\\u0041]", "A"))
+print(re.findall(r"a{", "a{ a{1 a{,"), re.findall(r"a{,2}", "aaa"), re.findall(r"a{2,}", "aaaa"), re.findall(r"a{,}", "aa"), re.findall(r"x{}", "x{}"))
+print(re.findall(r"{", "a{b"), re.findall(r"a{1,2}?", "aaa"), re.findall(r"a{1,2}+", "aaa"), re.findall(r"a{2}", "aaaaa"))
+print(re.findall(r"a++b", "aaab"), re.findall(r"a*+a", "aaa"), re.findall(r"(?>a+)ab", "aaab"), re.findall(r"a?+a", "a"))
+print(re.findall(r"\101\x42\u0043\U00000044", "ABCD"), re.findall(r"\0", "a\0"), re.findall("\\.\\-\\ \\#", ".- #"))
+print(re.findall(r"(a)\1", "aa ab"), re.findall(r"(?P<q>['\"]).*?(?P=q)", """a 'b' "c" 'd"""), re.findall(r"(a)\1{2}", "aaa"))
+print(re.findall(r"(a)(?:\1)", "aa"), re.findall(r"(?i)(a)\1", "aA"), re.findall(r"(a)?b", "b ab"))
+print(re.search(r"(a)?(?(1)b|c)", "ab").group(), re.search(r"(a)?(?(1)b|c)", "c").group(), re.search(r"(?P<x>a)?(?(x)b|c)", "ab").group())
+print(re.search(r"(a)?(?(1)b)", "ab").group(), re.search(r"(a)?(?(1)b)", "x").span())
+print(re.findall(r"a(?#comment)b", "ab"), re.findall(r"a(?#c)+", "aaa"))
+print(re.findall(r"(?<=a)b", "ab cb"), re.findall(r"(?<!a)b", "ab cb"), re.findall(r"(?<=ab|cd)e", "abe cde ee"), re.findall(r"(?<=a{2})b", "aab ab"))
+print(re.findall(r"(?<=\b)a", "a ba"), re.findall(r"(?<=(a))b", "ab"), re.findall(r"a(?=b)", "ab ac"), re.findall(r"a(?!b)", "ab ac"))
+print(re.findall(r"(?=a)*a", "a"), re.findall(r"(?=(a))+", "a"), re.findall(r"(?:(?=a))?a", "a"), re.findall(r"(?:(?<=b))*a", "ba"))
+print(re.findall(r"\Aa|b\Z", "ab"), re.findall(r"^a|b$", "ab"), re.findall(r"a$", "ba\n"))
+print(re.findall(r"é\u00e9\xe9", "ééé"), re.findall("[é-ü]+", "aéüþ"), re.findall("[^é]+", "aéb"))
+print(re.findall(r"\W+", "a-é b"), re.findall(r"\D+", "a1é"), re.findall(r"\S+", "a  é"), re.findall(r"[\W]+", "a-é"), re.findall(r"[^\w]+", "a-é"))
+print(re.findall(r"\w+", "a_1 é٣ ²"), re.findall(r"\w+", "a_1 é٣ ²", re.A))
+print(re.findall(r"(?i)[ä-ö]+", "ÄÖ"), re.findall(r"(?i)é", "É"), re.findall("(?i)[^a]", "aA"))
+print(re.findall(r"(?i)k", "k K"), re.findall(r"(?ia)[é]", "É é"))
+print(re.findall(r"\d{2,3}?", "12345"), re.findall(r"(\d)(?:\d)*?", "123"), re.findall(r"(a|ab)(c|bcd)(d*)", "abcd"))
+print(re.findall(r"(?:a|b)+?c", "abc"), re.findall(r"(a+|b+)*c", "aabbc"))
+print(re.findall(r"a.c", "a\nc abc"), re.findall(r".", "a\r\n"), re.findall(r"(?s).", "a\n"))
+print(re.findall(r"x" "y", "xy"), re.findall(r"\\", "a\\b"), re.findall(r"\/", "/"), re.findall(r"\é", "é"))
+print(re.fullmatch(r"(?:a|ab)(?:c|bcd)", "abcd").span(), re.fullmatch("a*?", "aaa").span(), re.fullmatch("", "") is not None, re.fullmatch("", "a"))
+print(re.fullmatch("a$", "a\n"), re.fullmatch(r"a\Z", "a"), re.fullmatch(r"(a)|b", "b").groups())
+
+# Bytes are not supported.
+for call in [lambda: re.match("a", b"a"), lambda: re.sub("a", "b", b"a")]:
+    try:
+        call()
+    except TypeError:
+        print("TypeError")
+for call in [lambda: re.match(1, "a"), lambda: re.match("a", 1), lambda: re.match("a", None)]:
+    try:
+        call()
+    except TypeError as e:
+        print("TypeError", e)
+
+# The cache gives the same results again and again.
+total = 0
+for i in range(3000):
+    total += len(re.findall(r"\d+", "a1b22c" + str(i % 7)))
+print(total)
+for i in range(700):
+    re.compile("x" + str(i))
+print(re.match("x699", "x699").group())
+
+# Long texts with non-ASCII letters.
+text = "héllo wörld " * 20000
+print(len(re.findall(r"\w+", text)), sum(m.start() for m in re.finditer(r"ö", text)), len(re.sub("ö", "oe", text)), len(re.split(" ", text)))
+print(re.search("wörld$", text.rstrip()).span(), re.search("d$", text.rstrip()).span())
+print(re.sub(r"(?P<w>w)ö", lambda m: str(m.start("w")), "é" * 5 + "wö")[-4:])
+
+# Patterns that explode in a backtracking engine either finish or raise RuntimeError.
+print(re.search(r"(a+)+$", "a" * 20 + "b"))
+print(re.fullmatch(r"(a|b)*c", "ab" * 10000 + "c") is not None)
+
+# Exception classes.
+print(issubclass(re.error, Exception))
+try:
+    re.compile("(")
+except re.error as e:
+    print("error", e)

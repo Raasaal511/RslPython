@@ -1,0 +1,83 @@
+{
+  "name": "rslpython",
+  "displayName": "RslPython",
+  "description": "Syntax highlighting, type checking, and run commands for RslPython (.rspy)",
+  "version": "0.1.0",
+  "publisher": "raasaal511",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Raasaal511/RslPython.git",
+    "directory": "editors/vscode"
+  },
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "main": "./src/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Only highlighting and snippets work until the folder is trusted.",
+      "restrictedConfigurations": ["rslpython.executablePath"]
+    }
+  },
+  "scripts": {
+    "test": "node --test test/check.test.js",
+    "package": "npx --yes @vscode/vsce package"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "rslpython",
+        "aliases": ["RslPython"],
+        "extensions": [".rspy"],
+        "firstLine": "^#!.*\\brslpython\\b",
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rslpython",
+        "scopeName": "source.rslpython",
+        "path": "./syntaxes/rslpython.tmLanguage.json"
+      }
+    ],
+    "snippets": [{ "language": "rslpython", "path": "./snippets/rslpython.json" }],
+    "configurationDefaults": {
+      "[rslpython]": { "editor.tabSize": 4, "editor.insertSpaces": true }
+    },
+    "configuration": {
+      "title": "RslPython",
+      "properties": {
+        "rslpython.executablePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Full path to the rslpython executable. When empty, it is searched for in PATH and in the usual install folders."
+        },
+        "rslpython.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check types when a file is opened or saved."
+        }
+      }
+    },
+    "commands": [
+      { "command": "rslpython.run", "category": "RslPython", "title": "Run File", "icon": "$(play)" },
+      { "command": "rslpython.check", "category": "RslPython", "title": "Check Types in File" },
+      { "command": "rslpython.testFile", "category": "RslPython", "title": "Run Tests in File" },
+      { "command": "rslpython.test", "category": "RslPython", "title": "Run All Tests" },
+      { "command": "rslpython.repl", "category": "RslPython", "title": "Open Interactive Mode" }
+    ],
+    "menus": {
+      "editor/title/run": [
+        { "command": "rslpython.run", "when": "resourceLangId == rslpython", "group": "navigation@0" },
+        { "command": "rslpython.testFile", "when": "resourceLangId == rslpython", "group": "navigation@1" }
+      ],
+      "commandPalette": [
+        { "command": "rslpython.run", "when": "editorLangId == rslpython" },
+        { "command": "rslpython.check", "when": "editorLangId == rslpython" },
+        { "command": "rslpython.testFile", "when": "editorLangId == rslpython" }
+      ]
+    }
+  }
+}

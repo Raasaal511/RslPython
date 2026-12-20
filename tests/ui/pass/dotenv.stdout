@@ -1,0 +1,25 @@
+FIRST '1'
+SECOND 'two words'
+THIRD 'value'
+HASH 'a#b'
+EMPTY ''
+SINGLE 'lit\\n ${FIRST} # kept'
+DOUBLE 'tab\t nl\n quote" back\\ 1'
+MULTI 'line one\nline two'
+JOINED '1-two words-from-env--end'
+DEFAULTED 'fallback'
+DOTENV_UI_EXISTING 'new'
+INDENTED 'spaced'
+True
+1 old
+True
+new
+False {}
+FILE: line 1: expected NAME=value False
+FILE: line 2: invalid variable name False
+FILE: line 1: unterminated quote False
+FILE: line 1: unterminated quote False
+FILE: line 1: unexpected text after the value False
+FILE: line 1: invalid variable name False
+FILE: line 3: expected NAME=value False
+{} True

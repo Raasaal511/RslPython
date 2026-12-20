@@ -1,0 +1,77 @@
+# Methods of str with their arguments, edge cases and error messages.
+s = "hello world"
+print(s.rpartition("o"), s.rpartition("zz"), s.rpartition(" "), "".rpartition("x"))
+print("a,b,,c".rsplit(","), "a,b,,c".rsplit(",", 2), "a,b,,c".rsplit(",", 0), ",a,".rsplit(","))
+print("a  b c ".rsplit(), "  a  b c ".rsplit(None, 1), " a b  c  ".rsplit(maxsplit=1), "".rsplit())
+print("a b c".split(None, 1), "  a b  c  ".split(None, 1), "a\tb\nc".split(), "a b".split(maxsplit=5))
+print("a,b,c".split(",", maxsplit=1), "a,b,c".split(",", -1), "x".split(","), "".split(","))
+print("AbCd".casefold(), "ß".casefold(), "ẞ".casefold(), "ﬁ".casefold())
+print("Hello World".swapcase(), "ǆ ǅ Ǆ".swapcase(), "ß".swapcase(), "123abc".swapcase())
+print("a\tb\tc".expandtabs(), "a\tb\tc".expandtabs(4), "ab\tc\nd\te".expandtabs(3), "x\t".expandtabs(0), "\t".expandtabs(-1) == "")
+print("abc".isascii(), "é".isascii(), "".isascii(), "abc1".isalnum(), "abc".isalpha(), "ab c".isalpha())
+print("123".isdigit(), "".isdigit(), "12a".isnumeric(), "123".isdecimal(), "1 2".isdecimal(), "x".isspace(), " \t\n".isspace())
+print("  ".isspace(), "".isspace(), "\x1c\x1d".isspace(), "_a1".isidentifier(), "1a".isidentifier(), "class".isidentifier())
+print("abc".islower(), "ABC".islower(), "aBc".islower(), "1a".islower(), "".islower(), "A1".isupper(), "1".isupper())
+print("Hello World".istitle(), "Hello world".istitle(), "hello".istitle(), "".istitle(), "Ab1Cd".istitle(), "1A".istitle())
+print("ab c".isprintable(), "a\nb".isprintable(), "".isprintable(), "a\tb".isprintable())
+print("Hello World".title(), "hELLO wORLD".title(), "they're bill's".title(), "1st place".title(), "ǆemal".title(), "ǆ".capitalize())
+print("hello world".capitalize(), "ΑΣ".capitalize(), "".capitalize(), "x".capitalize(), "ΑΣ".lower(), "ΑΣ b".lower(), "İ".lower() == "i\u0307")
+print("ß".upper(), "ǆ".upper(), "ǆ".title(), "ﬁ".upper(), "straße".upper(), "ǆ".islower())
+print("a-b".center(6, "*"), "ab".center(5), "ab".center(1, "x"), "abc".center(8, "1"), "a".ljust(3, "-"), "a".rjust(3, "-"))
+print("ab".center(7, "x"), "ab".center(6, "x"), "ab".center(-1), "ab".ljust(0), "ab".rjust(5, "é"), "aé".center(6, "é"))
+print("-42".zfill(5), "+42".zfill(5), "42".zfill(1), "".zfill(2), "-".zfill(3), "ab".zfill(2), "é".zfill(3))
+print("abc".find("c"), "abc".find("c", 0, 2), "abc".find("", 3), "abc".find("", 4), "abc".find("", 2, 1), "héllo".find("l"))
+print("héllo".rfind("l"), "héllo".index("é"), "héllo".rindex("l", 0, 3), "abcabc".rfind("abc", 1), "abc".rfind(""), "abc".rfind("", 3))
+print("abcabc".find("bc", -4), "abcabc".find("bc", -10), "abcabc".find("c", 2, -1), "abcabc".find("c", 2, -10), "abc".find("a", 100))
+print("aaaa".count("aa"), "aaaa".count("aa", 1), "abcabc".count("c", -2), "abc".count("", 1, 2), "abc".count("", 3), "abc".count("", 4))
+print("abcabc".count("bc", 0, 5), "abc".count("b", 2, 1), "héhé".count("é"), "héhé".count("é", 2))
+print("abc".startswith("ab"), "abc".startswith("bc", 1), "abc".startswith("", 3), "abc".startswith("", 4), "abc".startswith("a", 0, 1))
+print("abc".startswith(("x", "a")), "abc".startswith(("x", "y")), "abc".startswith(()), "abc".endswith(("x", "c")), "abc".endswith("b", 0, 2))
+print("abc".endswith("", 1), "abc".endswith("c", -1), "abc".endswith("ab", -3, -1), "abc".startswith("b", -2), "abc".endswith("a", 2, 1))
+print("  x  ".strip(), "xxaxx".strip("x"), "xxaxx".lstrip("x"), "xxaxx".rstrip("x"), "ab\n".strip("\n"), "\u00a0x\u3000".strip(), "[x]".strip("[]"))
+print("hello".replace("l", "L", 1), "abc".replace("", "-"), "abc".replace("", "-", 2), "aaa".replace("aa", "b"), "x".replace("y", "z", 0))
+print("a-b-c".partition("-"), "a-b-c".rpartition("-"), "abc".partition("x"), "abc".rpartition("x"))
+print("line1\nline2\r\nline3\rline4\n\nend".splitlines(), "a\n".splitlines(True), "a\r\nb".splitlines(True), "".splitlines())
+print("a\x0bb\x0cc\x1cd\x1ee\x85f\u2028g\u2029h".splitlines(), "x\n".splitlines(keepends=True), "\n\n".splitlines())
+print("ab".removeprefix("a"), "ab".removeprefix("x"), "ab".removesuffix("b"), "ab".removesuffix(""), "abc".removeprefix(""))
+print("a".join(["x", "y", "z"]), "".join([]), ", ".join(("p", "q")), "-".join("abc"))
+print("Ab".encode(), "é".encode("utf-8"), "é".encode("latin-1"), "é".encode("ascii", "replace"), "é".encode("ascii", errors="ignore"))
+print(str.maketrans({"a": "A", 98: None}), "abc".translate(str.maketrans({"a": "X"})), "héllo".translate({233: "e"}))
+print(str.maketrans("abc", "xyz"), str.maketrans("ab", "xy", "c"), "abcdef".translate(str.maketrans("ab", "xy", "cd")))
+print("hello".translate({104: 72, 108: None}), "abc".translate({}), "abc".translate({97: 0x1F600}))
+try:
+    str.maketrans("ab", "c")
+except ValueError as e:
+    print(e)
+try:
+    str.maketrans(1)
+except TypeError as e:
+    print(e)
+try:
+    "abc".index("z")
+except ValueError as e:
+    print(e)
+try:
+    "abc".rindex("z")
+except ValueError as e:
+    print(e)
+try:
+    "abc".partition("")
+except ValueError as e:
+    print(e)
+try:
+    "abc".center(5, "xy")
+except TypeError as e:
+    print(e)
+try:
+    "abc".rpartition("")
+except ValueError as e:
+    print(e)
+try:
+    "a".join([1, 2])
+except TypeError as e:
+    print(e)
+try:
+    "a".translate({97: 1.5})
+except TypeError as e:
+    print(e)

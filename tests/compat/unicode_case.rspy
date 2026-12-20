@@ -1,0 +1,19 @@
+# Case mapping and classes of text beyond ASCII, as CPython 3.12 gives them.
+print("ß".upper(), "ǆ".title(), "ǆ".upper(), "ǅ".lower(), "ǅ".upper(), "ǅ".islower(), "ǅ".istitle(), "ǅ".isupper())
+print("ΑΣ".lower(), "ΟΔΟΣ ΟΔΟΣ".lower(), "σ".upper(), "ς".upper(), "ς".title(), "ΣΑ".title(), "İ".lower(), "i".upper())
+print("ŉ".upper() == "ʼN", "ﬀ".upper(), "ﬁ".title(), "ᾳ".upper(), "ᾳ".title(), "ᾼ".lower(), "ǰ".upper())
+print("ÀÉÎõü".lower(), "àéîÕÜ".upper(), "ÀÉÎõü".swapcase(), "Straße".casefold(), "ΣΑΣ".casefold(), "ﬁ".casefold())
+print("Ǆ".isupper(), "Ǆ".islower(), "ǆ".islower(), "ǈ".istitle(), "Ǆa".istitle(), "Ǆa".title())
+print("é".isalpha(), "中文".isalpha(), "ж".isalpha(), "١".isdecimal(), "١".isdigit(), "½".isnumeric())
+print("é1".isalnum(), "—".isalnum(), " ".isspace(), "\u3000".isspace(), "\u200b".isspace(), "\u00a0".isspace(), "\x1f".isspace())
+print("a\u00a0b".isprintable(), "\u00ad".isprintable(), "é".isprintable(), "😀".isprintable(), "\u200b".isprintable(), "\x7f".isprintable())
+print("İstanbul".lower(), "ǅungla".capitalize(), "ǆ".capitalize(), "ΑΒΓ".capitalize(), "ßa".capitalize(), "ßa".title())
+print("ǆemal ǅa".title(), "a1ǆ".title(), "hello-wORLD".title(), "ǆ ǅ Ǆ".title(), "ǅ".swapcase(), "ǆ".swapcase())
+print("tschüß".isidentifier(), "名前".isidentifier(), "1x".isidentifier(), "_".isidentifier(), "a-b".isidentifier())
+print(len("ǆ".upper()), len("ﬁ".upper()), "ǆ".center(5, "ǅ"), "ǆx".rjust(4, "é"), "x".zfill(3))
+print("Ⅻ".isalpha(), "Ⅻ".isnumeric(), "²".isdigit(), "①".isnumeric())
+print("ǅ".isidentifier(), "ǅ".isalpha(), "ǅ".isnumeric(), "ǅ".lower() == "ǆ", "ǅ".casefold() == "ǆ")
+
+# Digits that `int` cannot read are not decimal.
+for ch in ["5", "٣", "²", "½", "Ⅷ", "四", "ª", "é", "ǅ", "ー", "\u0301", "\u200b", "\xa0", "\ue000", "\U000e0001", "😀"]:
+    print(ord(ch), repr(ch), ch.isdecimal(), ch.isdigit(), ch.isnumeric(), ch.isalpha(), ch.isalnum(), ch.isprintable())

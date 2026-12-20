@@ -1,0 +1,39 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0208] Error: `User` object has no attribute `nmae`
+   ╭─[ unknown_member.rspy:9:22 ]
+   │
+ 9 │         return f"hi {self.nmae} " * times
+   │                      ────┬────  
+   │                          ╰────── `User` object has no attribute `nmae`
+───╯
+[E0208] Error: `User` object has no attribute `gret`
+    ╭─[ unknown_member.rspy:16:11 ]
+    │
+ 16 │     print(user.gret(1))
+    │           ────┬────  
+    │               ╰────── `User` object has no attribute `gret`
+────╯
+[E0209] Error: `User.greet` is missing argument `times`
+    ╭─[ unknown_member.rspy:17:11 ]
+    │
+ 17 │     print(user.greet())
+    │           ──────┬─────  
+    │                 ╰─────── `User.greet` is missing argument `times`
+────╯
+[E0203] Error: argument 1 of `User.greet` expects `int`, found `str`
+    ╭─[ unknown_member.rspy:18:22 ]
+    │
+ 18 │     print(user.greet("twice"))
+    │                      ───┬───  
+    │                         ╰───── argument 1 of `User.greet` expects `int`, found `str`
+────╯
+[E0209] Error: `User.greet` has no parameter `loud`
+    ╭─[ unknown_member.rspy:19:30 ]
+    │
+ 19 │     print(user.greet(1, loud=True))
+    │                              ──┬─  
+    │                                ╰─── `User.greet` has no parameter `loud`
+────╯

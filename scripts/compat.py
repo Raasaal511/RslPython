@@ -17,10 +17,15 @@ UTF8 = os.environ | {"PYTHONUTF8": "1"}
 
 def run(program: str, path: Path) -> str:
     done = subprocess.run(
-        [program, str(path)], capture_output=True, encoding="utf-8", env=UTF8, timeout=60
+        [program, str(path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,  # where logs go
+        encoding="utf-8",
+        env=UTF8,
+        timeout=60,
     )
     if done.returncode != 0:
-        return f"{done.stdout}\nexit code {done.returncode}\n{done.stderr}"
+        return f"{done.stdout}\nexit code {done.returncode}"
     return done.stdout
 
 

@@ -1,0 +1,52 @@
+import re
+
+print(re.error is re.PatternError, issubclass(re.PatternError, Exception))
+try:
+    re.compile("(")
+except re.PatternError as e:
+    print("PatternError", e)
+
+for call in [lambda: re.compile(b"a"), lambda: re.escape(b"a"), lambda: re.sub("a", b"b", "a")]:
+    try:
+        call()
+    except TypeError as e:
+        print("TypeError", e)
+
+# `[`, `&&`, `--`, and `~~` mean nothing special inside a class.
+print(re.findall("[a&&b]+", "ab&&"), re.findall("[a~~b]+", "a~b"), re.findall("[a||b]+", "a|b"))
+print(re.findall("[[a]+", "[a]"))
+
+# A pattern that needs backtracking stops with an error instead of hanging.
+try:
+    re.search(r"(a+)+\1$", "a" * 60 + "b")
+except RuntimeError as e:
+    print("RuntimeError", e)
+# The linear engine handles the nested repeat.
+print(re.search(r"(a+)+$", "a" * 100000 + "b"))
+
+# The types are for annotations and `isinstance`.
+from re import Match, Pattern
+
+
+def first(found: Match | None) -> str:
+    return found[0] if found else "nothing"
+
+
+def search_all(pattern: Pattern, lines: list[str]) -> list[str]:
+    return [first(pattern.search(line)) for line in lines]
+
+
+print(search_all(re.compile(r"\d+"), ["a 12", "b"]))
+print(isinstance(re.match("a", "a"), Match), re.Pattern, type(re.compile("a")) is Pattern)
+wrong = re.compile("a")
+try:
+    first(wrong)
+except TypeError as e:
+    print("TypeError", e)
+
+# Deep and huge patterns are refused.
+for source in ["(" * 60 + "a" + ")" * 60, "(" * 61 + "a" + ")" * 61, "(?:" * 100000, r"\w{1,1000}", "(a{1000}){100000}"]:
+    try:
+        print(re.compile(source).search("a") is not None)
+    except re.PatternError as e:
+        print("PatternError", e)

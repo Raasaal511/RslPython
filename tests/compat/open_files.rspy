@@ -1,0 +1,423 @@
+import os
+import sys
+import time
+
+made = []
+stamp = str(int(time.time() * 1000000))
+
+
+def name(label):
+    path = "zz_open_files_" + stamp + "_" + label + ".tmp"
+    made.append(path)
+    return path
+
+
+def shown(value):
+    return str(value).replace(stamp, "S")
+
+
+def attempt(work):
+    try:
+        print("no error", shown(work()))
+    except Exception as err:
+        # RslPython has no `io.UnsupportedOperation`: it raises its parent `OSError`.
+        label = type(err).__name__
+        print("OSError" if label == "UnsupportedOperation" else label, shown(err))
+
+
+def only_type(work):
+    try:
+        print("no error", work())
+    except Exception as err:
+        print(type(err).__name__)
+
+
+def kind(work):
+    try:
+        print("no error", work())
+    except Exception as err:
+        print(isinstance(err, OSError), str(err))
+
+
+# Writing and reading back.
+path = name("a")
+f = open(path, "w")
+print(f.write("héllo\n"), f.write("wörld\n"), f.write(""), f.closed)
+print(f.writelines(["a\n", "b\n"]), f.flush(), f.close(), f.closed, f.close())
+print(open(path).read(), end="")
+print(repr(open(path, "rb").read()))
+
+# The object.
+f = open(path, "r", encoding="utf-8")
+print(shown(f), f.name == path, f.mode, f.closed, f.encoding, f.readable(), f.writable())
+print(repr(f) == str(f))
+f.close()
+print(shown(f), f.closed)
+b = open(path, "rb")
+print(shown(b), b.name == path, b.mode, b.closed, b.readable(), b.writable())
+only_type(lambda: b.encoding)
+b.close()
+w = open(path, "ab")
+print(shown(w), w.mode, w.readable(), w.writable())
+w.close()
+print(open(path, "rt").mode, open(path, "wt").mode, open(path, "br").mode, open(path, "xb" if False else "wb").mode)
+f = open(path, "w", encoding="utf-8")
+f.write("héllo\nwörld\n\nlast")
+f.close()
+
+# Reading.
+f = open(path)
+print(repr(f.read(1)), repr(f.read(2)), repr(f.read(0)), repr(f.read(4)), repr(f.read()), repr(f.read()), repr(f.read(3)))
+f.close()
+f = open(path)
+print(repr(f.read(-1)), repr(f.read(None)))
+f.close()
+f = open(path)
+print(repr(f.readline()), repr(f.readline()), repr(f.readline()), repr(f.readline()), repr(f.readline()), repr(f.readline()))
+f.close()
+print(open(path).readlines(), open(path).read().splitlines())
+print(list(open(path)), [line.strip() for line in open(path)], len(list(open(path))))
+f = open(path)
+print(next(f), next(f), next(f, "none"), next(f), next(f, "none"), next(f, "none"))
+f.close()
+f = open(path)
+for number, line in enumerate(f):
+    print(number, repr(line))
+print(repr(f.readline()), list(f))
+f.close()
+print(sum(1 for line in open(path)), max(open(path), key=len), sorted(open(path))[0] == "\n")
+print({line.strip(): len(line) for line in open(path)})
+for a, c in zip(open(path), open(path, "rb")):
+    print(a == c.decode(), end=" ")
+print()
+
+# Binary.
+f = open(path, "rb")
+print(f.read(2), f.read(0), f.readline(), f.readlines(), f.read(), f.read(3), f.readline())
+f.close()
+print(list(open(path, "rb")), [len(line) for line in open(path, "rb")])
+f = open(path, "rb")
+print(next(f), next(f), f.read(-1)[:3], next(f, None), list(f))
+f.close()
+out = open(name("b"), "wb")
+print(out.write(b"\x00\xff\n"), out.write(b""), out.write(bytes([1, 2, 3])), out.writelines([b"a", b"b"]))
+out.close()
+print(open(made[-1], "rb").read())
+print(open(made[-1], "rb").readlines())
+
+# Modes: create, append, truncate.
+path = name("c")
+attempt(lambda: open(path))
+attempt(lambda: open(path, "x").write("one"))
+attempt(lambda: open(path, "x"))
+print(open(path).read())
+open(path, "a").write("-two")
+open(path, "a").write("-three")
+print(open(path).read())
+open(path, "w").close()
+print(repr(open(path).read()), repr(open(path).readline()), open(path).readlines(), list(open(path)))
+print(repr(open(path, "rb").read()), open(path, "rb").readlines(), next(open(path), "end"))
+with open(path, "wb") as g:
+    g.write(b"x" * 5)
+with open(path, "ab") as g:
+    g.write(b"y")
+print(open(path, "rb").read())
+
+# Bad modes and arguments.
+for mode in ["q", "", "rr", "rw", "wx", "rbt", "tb", "b", "t", "rU", "rbb", "ra"]:
+    attempt(lambda: open(path, mode))
+attempt(lambda: open(path, "rb", encoding="utf-8"))
+attempt(lambda: open(path, "rb", errors="strict"))
+attempt(lambda: open(path, "rb", newline=""))
+attempt(lambda: open(path, 5))
+attempt(lambda: open(5.5))
+attempt(lambda: open(path, "r", "x"))
+attempt(lambda: open(path, "r", -1, 5))
+attempt(lambda: open(path, "r", -1, None, 5))
+attempt(lambda: open(path, "r", -1, None, None, 5))
+attempt(lambda: open(path, "r", -1, None, None, "zz"))
+only_type(lambda: open(path, "r", encoding="no-such-codec"))
+print(open(path, "r", 0 if False else -1).read(), open(path, "rb", 100).read(), open(path, "r", buffering=1).read())
+
+# Wrong use.
+attempt(lambda: open("zz_no_such_dir/x.txt"))
+attempt(lambda: open("zz_no_such_dir/x.txt", "w"))
+attempt(lambda: open("."))
+attempt(lambda: open(".", "w"))
+attempt(lambda: open(".", "rb"))
+attempt(lambda: open(".", "a"))
+r = open(path)
+w = open(name("d"), "w")
+kind(lambda: r.write("x"))
+kind(lambda: w.read())
+kind(lambda: w.readline())
+kind(lambda: w.readlines())
+kind(lambda: list(w))
+kind(lambda: next(w))
+attempt(lambda: r.write("x"))
+attempt(lambda: w.read())
+attempt(lambda: w.write(b"x"))
+attempt(lambda: w.write(5))
+attempt(lambda: w.write(None))
+attempt(lambda: w.writelines([1]))
+only_type(lambda: w.writelines(5))
+attempt(lambda: r.read("a"))
+attempt(lambda: r.read(1.5))
+r.close()
+w.close()
+br = open(path, "rb")
+bw = open(name("e"), "wb")
+attempt(lambda: bw.write("text"))
+attempt(lambda: bw.write(5))
+attempt(lambda: br.write(b"x"))
+attempt(lambda: bw.read())
+attempt(lambda: bw.readline())
+attempt(lambda: br.read("a"))
+br.close()
+bw.close()
+print(r.readable() if False else "", w.readable(), br.writable(), bw.readable())
+attempt(lambda: r.readable())
+attempt(lambda: w.writable())
+attempt(lambda: br.readable())
+attempt(lambda: bw.writable())
+for target in [r, w]:
+    attempt(lambda: target.read())
+    attempt(lambda: target.readline())
+    attempt(lambda: target.readlines())
+    attempt(lambda: target.write("x"))
+    attempt(lambda: target.writelines(["x"]))
+    attempt(lambda: target.flush())
+    attempt(lambda: iter(target))
+    attempt(lambda: next(target))
+    attempt(lambda: list(target))
+    attempt(lambda: print("x", file=target))
+    attempt(lambda: target.__enter__())
+    attempt(lambda: target.close())
+for target in [br, bw]:
+    attempt(lambda: target.read())
+    attempt(lambda: target.readline())
+    attempt(lambda: target.write(b"x"))
+    attempt(lambda: target.flush())
+    attempt(lambda: next(target))
+    attempt(lambda: target.close())
+print(r.closed, w.closed, br.closed, bw.closed)
+
+# `with`.
+path = name("f")
+with open(path, "w") as f:
+    f.write("inside")
+    print(f.closed)
+print(f.closed, open(path).read())
+try:
+    with open(path, "w") as f:
+        f.write("before error")
+        raise KeyError("boom")
+except KeyError as err:
+    print("caught", err, f.closed, open(path).read())
+
+
+def early(path):
+    with open(path) as f:
+        for line in f:
+            return line + "!"
+    return "empty"
+
+
+print(early(path), early(name("g")) if False else "")
+with open(path) as f, open(name("h"), "w") as g:
+    for line in f:
+        g.write(line.upper())
+print(f.closed, g.closed, open(made[-1]).read())
+with open(path) as f:
+    f.close()
+print(f.closed)
+with open(path) as f:
+    print(f.__enter__() is f)
+attempt(lambda: [line for line in f])
+
+# Text, newlines.
+path = name("n")
+mixed = b"one\r\ntwo\rthree\nfour\r\n\r\nfive\n\rsix"
+open(path, "wb").write(mixed)
+print(open(path).readlines())
+print(open(path, newline="").readlines())
+print(open(path, newline="\n").readlines())
+print(open(path, newline="\r").readlines())
+print(open(path, newline="\r\n").readlines())
+print(repr(open(path).read()), repr(open(path, newline="").read()), repr(open(path, newline="\n").read()))
+f = open(path)
+print(repr(f.read(4)), repr(f.read(1)), repr(f.read(4)), repr(f.read(3)), repr(f.read(2)))
+f = open(path, newline="")
+print(repr(f.read(4)), repr(f.read(1)), repr(f.read(4)), repr(f.read(3)), repr(f.read(2)))
+for ends in [b"", b"\n", b"\r", b"\r\n", b"a", b"a\r", b"a\n", b"a\r\n", b"\r\r", b"\n\n", b"\r\n\r\n", b"\r\n\n\r"]:
+    open(path, "wb").write(ends)
+    print(ends, open(path).readlines(), open(path, newline="").readlines(), repr(open(path).read()))
+attempt(lambda: open(path, newline="x"))
+attempt(lambda: open(path, newline="\n\n"))
+open(path, "w", newline="\r\n").write("a\nb\n")
+print(open(path, "rb").read())
+open(path, "w", newline="\n").write("a\nb\r\n")
+print(open(path, "rb").read())
+open(path, "w", newline="").write("a\nb\r\n")
+print(open(path, "rb").read())
+open(path, "w", newline="\r").write("a\nb\n")
+print(open(path, "rb").read())
+f = open(path, "w", newline="\r\n")
+print(f.write("a\nb\n"), f.writelines(["c\n"]))
+print("d", file=f)
+f.close()
+print(open(path, "rb").read(), repr(open(path).read()), repr(open(path, newline="").read()))
+open(path, "w").write("x\ry\r\nz\n")
+print(open(path, "rb").read(), open(path).readlines())
+
+# Long files: characters and lines that cross buffers.
+path = name("long")
+big = "é" * 100000
+open(path, "w").write(big)
+f = open(path)
+print(len(f.read(1)), len(f.read(65535)), len(f.read(3)), len(f.read(30000)), len(f.read()), len(f.read(5)))
+print(open(path).read() == big, len(open(path, "rb").read()))
+f = open(path)
+total = 0
+step = 0
+while True:
+    part = f.read(7001)
+    if not part:
+        break
+    total += len(part)
+    step += 1
+print(total, step)
+f = open(path, "w")
+for i in range(3):
+    f.write("ü" * 70001 + "\n")
+f.write("tail")
+f.close()
+print([len(line) for line in open(path)], [len(line) for line in open(path, "rb")])
+open(path, "w").write("é" * 65535 + "\r\n" + "b" * 65535 + "\r" + "\n" + "é" * 10 + "\r")
+print([len(line) for line in open(path)], [len(line) for line in open(path, newline="")])
+f = open(path)
+print(len(f.readline()), len(f.read(1)), len(f.read(100000)), len(f.read(3)))
+count = 0
+size = 0
+f = open(path, "w")
+for i in range(20000):
+    f.write("line " + str(i) + " " + "x" * (i % 17) + "\n")
+f.close()
+for line in open(path):
+    count += 1
+    size += len(line)
+print(count, size, len(open(path).read()), len(open(path).readlines()))
+lines = open(path).readlines()
+print(lines[0], lines[-1], end="")
+
+# Decoding and encoding.
+path = name("enc")
+open(path, "wb").write(b"ok\xff\xfe\nbad\xc3(\nend\xe2\xa9")
+attempt(lambda: open(path).read())
+attempt(lambda: open(path).readlines())
+attempt(lambda: open(path, errors="strict").read())
+print(repr(open(path, errors="replace").read()), repr(open(path, errors="ignore").read()))
+print(repr(open(path, encoding="latin-1").read()))
+attempt(lambda: open(path, encoding="ascii").read())
+print(repr(open(path, encoding="ascii", errors="replace").read()), repr(open(path, encoding="ascii", errors="ignore").read()))
+f = open(path)
+attempt(lambda: next(f))
+open(path, "w", encoding="latin-1").write("café ñ\n")
+print(open(path, "rb").read(), open(path, encoding="latin-1").read(), open(path, encoding="latin1").read(), open(path, encoding="ISO-8859-1").read())
+only_type(lambda: open(path, "w", encoding="latin-1").write("日本"))
+print(repr(open(path).read()))
+open(path, "w", encoding="latin-1", errors="replace").write("a日b")
+print(open(path, "rb").read())
+open(path, "w", encoding="ascii", errors="ignore").write("a日b")
+print(open(path, "rb").read())
+open(path, "w", encoding="ascii").write("plain")
+print(open(path, "rb").read(), open(path, encoding="US-ASCII").read(), open(path, encoding="utf_8").read())
+f = open(path, "w", encoding="utf-8")
+print(f == f, f.encoding)
+f.close()
+open(path, "w", encoding="utf-8").write("日本語 🙂 ü")
+print(open(path, "rb").read(), len(open(path).read()), open(path).read(3), open(path).read(5))
+f = open(path)
+print([f.read(1) for i in range(10)])
+
+# print(file=...).
+path = name("print")
+f = open(path, "w")
+print("a", "b", 3, file=f)
+print("c", file=f, end="")
+print("d", "e", sep="-", end="!\n", file=f)
+print(file=f)
+print(None, [1, 2], {"k": (1, 2)}, file=f, flush=True)
+print("shown", file=None)
+print("shown too", file=None, end="|\n")
+f.close()
+print(repr(open(path).read()))
+attempt(lambda: print("x", file=f))
+attempt(lambda: print("x", file=open(path, "rb")))
+attempt(lambda: print("x", file=open(path)))
+only_type(lambda: print("x", file=5))
+only_type(lambda: print("x", file="name"))
+
+
+class Collector:
+    def __init__(self):
+        self.parts = []
+
+    def write(self, text):
+        self.parts.append(text)
+
+    def flush(self):
+        self.parts.append("<flush>")
+
+
+collector = Collector()
+print("to", "object", file=collector)
+print("again", end="", file=collector, flush=True)
+print(collector.parts)
+
+# Lazy writing and many files.
+path = name("lazy")
+with open(path, "w") as f:
+    f.writelines(str(i) + "\n" for i in range(5))
+    f.writelines(map(str, [7, 8]))
+    f.writelines([])
+    f.writelines(())
+print(open(path).read())
+files = []
+for i in range(150):
+    files.append(open(name("many" + str(i)), "w"))
+    files[-1].write(str(i))
+    if i % 2 == 0:
+        files[-1].close()
+for item in files:
+    item.close()
+print("".join(open(name_).read() for name_ in made if "many" in name_)[:20])
+print(len(open(made[-1]).read()))
+
+# Files are not values for other kinds of operations.
+f = open(path)
+print(bool(f), f == f, f != open(path), f is f, isinstance(f, str))
+only_type(lambda: len(f))
+only_type(lambda: f + 1)
+only_type(lambda: f[0])
+only_type(lambda: f.missing)
+only_type(lambda: f.read(1, 2))
+print(callable(f), callable(f.read), f.read.__name__ if False else "")
+print([f.name == path, f.mode, f.closed])
+f.close()
+g = open(path)
+print(g.read(3), g.read(3) == "\n1\n")
+g.close()
+
+# The end.
+for path in made:
+    os.remove(path)
+print("removed", len(made))
+
+# Every kind of file has its own type.
+label = name("types")
+with open(label, "w") as text, open(label, "wb") as data:
+    print(type(text).__name__, type(data).__name__, type(text) is type(data), type(text) is type(sys.stdout))
+with open(label, "rb") as data:
+    print(type(data).__name__, [*data])
+os.remove(label)

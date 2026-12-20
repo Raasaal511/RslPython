@@ -1,0 +1,211 @@
+# Each common operation has a short path in the interpreter and a general one.
+# These programs switch between the two in the middle of a loop or a call.
+
+
+def absolute(x):
+    x = abs(x)
+    return x
+
+
+print(absolute(-3), absolute(-2.5))
+
+
+# A field hides the method of the same name, but only in its own object.
+class Greeter:
+    def __init__(self, name):
+        self.name = name
+
+    def hello(self):
+        return "method " + self.name
+
+
+def field(*args):
+    return "field"
+
+
+greeters = [Greeter("a"), Greeter("b"), Greeter("c")]
+greeters[1].hello = field
+for greeter in greeters + greeters:
+    print(greeter.hello())
+
+
+# One call site, several classes.
+class Square:
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side * self.side
+
+
+class Circle:
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return 3 * self.radius * self.radius
+
+
+class Cube(Square):
+    def area(self):
+        return 6 * super().area()
+
+
+total = 0
+for shape in [Square(2), Circle(1.5), Cube(3), Square(2.5)] * 3:
+    total += shape.area()
+print(total)
+
+
+# Constructors that fail, nest, and recover.
+class Node:
+    made = 0
+
+    def __init__(self, depth, limit):
+        self.depth = depth
+        if depth == limit:
+            raise ValueError(f"stop at {depth}")
+        try:
+            self.child = Node(depth + 1, limit)
+        except ValueError as error:
+            self.child = str(error)
+        self.after = Square(depth).area()
+
+
+for limit in range(1, 4):
+    node = Node(0, limit)
+    chain = []
+    while isinstance(node, Node):
+        chain.append(node.after)
+        node = node.child
+    print(chain, node)
+
+try:
+    Node(1, 1)
+except ValueError as error:
+    print("raised", error)
+print(Square(7).area())
+
+
+class Empty:
+    def __init__(self):
+        return None
+
+
+print(type(Empty()).__name__, isinstance(Empty(), Empty))
+
+
+# Results of every kind travel through a return.
+def same(value):
+    return value
+
+
+def nothing():
+    pass
+
+
+for value in [1, 1.5, "text", True, None, [1], {"a": 1}, (1, 2), Square(3).area(), same]:
+    result = same(value)
+    print(result is value or result == value, end=" ")
+print(nothing())
+
+
+# Integers outgrow 64 bits inside a loop and come back.
+value = 9223372036854775000
+for step in range(5):
+    value = value + 500
+    print(value, value - 1, value * 3, -value)
+for step in range(5):
+    value = value - 500
+print(value, value // 7, value % 1000)
+big = 1
+for step in range(70):
+    big = big * 2
+print(big, big // 4294967296, big % 97)
+
+# The type of an operand changes while the loop runs.
+mixed = 0
+for item in [1, 2.5, 3, True, -4.25, 10**20, 1]:
+    mixed = mixed + item
+    print(mixed, mixed > 3, mixed == 3)
+print([7 // 2, -7 // 2, 7 % -3, -7 % 3, 7.5 // 2, -7.5 % 2, 7 / 2])
+for divisor in [2, 0, 0.0]:
+    try:
+        print(10 / divisor, 10 // divisor, 10 % divisor)
+    except ZeroDivisionError as error:
+        print("zero")
+
+# Floats are added without losing the small parts.
+print(sum([0.1] * 10), sum([1e16, 1.0, -1e16]), sum([1, 2.5, 3]), sum([], 5))
+try:
+    print(sum(["a"], ""))
+except TypeError:
+    print("no strings")
+
+# Strings around the size that is stored in place.
+counts = {}
+for length in [0, 1, 23, 24, 25, 26, 100]:
+    text = "x" * length
+    counts[text] = length
+    grown = text + "y"
+    grown += "z"
+    print(len(grown), grown[-3:], counts["x" * length], text == "x" * length)
+print(len(counts), "x" * 24 in counts, "x" * 27 in counts)
+name = "ключ"
+counts[name + "и"] = 1
+print(counts["ключи"], len(name + "и"), f"{name}:{1}:{2.5}:{None}:{[1]}")
+print(f"{-9223372036854775808}|{10**30}|{True}|{'a' * 30}")
+print("a,b,,c,".split(","), "одинJдва".split("J"), "a--b--c".split("--"), "a,b,c".split(",", 1))
+print(",".join([]), ",".join(["a"]), "".join(["a", "ж"]), "--".join(("a", "b")))
+
+# Loops with continue, break, and unpacking.
+for i in range(10):
+    if i % 2 == 0:
+        continue
+    if i == 7:
+        break
+    print(i, end=" ")
+print()
+for a, (b, c) in [(1, (2, 3)), (4, (5, 6))]:
+    print(a + b * c)
+print([x * y for x in range(5) if x % 2 for y in range(4) if y > 1])
+print({k: v for k, v in zip("abc", range(3)) if v}, {x % 3 for x in range(9)} == {0, 1, 2})
+for i in range(3):
+    print(i, end=",")
+    i = 10
+    print(i)
+
+# Lists and dicts with keys of several types, negative indexes, and a list that grows.
+table = {1: "int", "1": "str", (1, 2): "tuple", 2.5: "float", None: "none"}
+for key in [1, 1.0, True, "1", (1, 2), 2.5, None]:
+    print(table[key], end=" ")
+print(table.get("missing"), table.get("missing", 0), table.get(1))
+items = [1, 2, 3]
+for item in items:
+    if len(items) < 6:
+        items.append(item * 10)
+items[-1] = "last"
+items[0] = 1.5
+print(items, items[-2])
+for wrong in [6, -7]:
+    try:
+        print(items[wrong])
+    except IndexError:
+        print("no item")
+try:
+    print(table["nope"])
+except KeyError as error:
+    print("no key", error)
+
+# An object dies while its own method runs.
+class Holder:
+    def __init__(self):
+        self.value = [1, 2]
+
+    def drop(self, box):
+        box.clear()
+        return self.value
+
+
+box = [Holder()]
+print(box[0].drop(box), box)

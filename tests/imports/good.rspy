@@ -1,0 +1,22 @@
+# Everything here works, so the checker must not report anything.
+from shop import User
+from shop.base import Base, Open
+from shop.guests import User as Guest
+from shop.models import Address as Place, total
+
+try:
+    from shop.models import missing
+except ImportError:
+    def missing(*args):
+        return len(args)
+
+
+class Admin(Base):
+    def __init__(self):
+        self.level = 3
+
+
+# Two classes are called `User` here.
+print(User("ann").greet(2), Guest(7, floor=2).badge)
+print(Admin().describe(), Open().anything)
+print(total([1, 2], start=3), Place("main").street, missing(1, 2, 3))

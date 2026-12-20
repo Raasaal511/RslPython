@@ -1,0 +1,4 @@
+def f(items: list[int]):
+    rest: list[str]
+    first, *rest = items
+    return first

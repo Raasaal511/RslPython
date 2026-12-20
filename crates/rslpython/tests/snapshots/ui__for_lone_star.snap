@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0103] Error: starred assignment target must be in a list or tuple
+   ╭─[ for_lone_star.rspy:1:5 ]
+   │
+ 1 │ for *a in [[1], [2]]: print(a)
+   │     ─┬  
+   │      ╰── starred assignment target must be in a list or tuple
+───╯

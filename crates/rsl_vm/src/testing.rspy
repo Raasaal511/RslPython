@@ -1,0 +1,39 @@
+"""Helpers for tests.
+
+from testing import raises
+
+def test_division():
+    with raises(ZeroDivisionError):
+        1 / 0
+"""
+
+
+class raises:
+    """Passes when the block raises `kind`, and fails when it does not.
+
+    With `text` the message must contain it. The exception is in `value` afterwards.
+    """
+
+    def __init__(self, kind, text=None):
+        self.kind = kind
+        self.text = text
+        self.value = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, trace):
+        if value is None:
+            raise AssertionError(f"expected {_name(self.kind)}, but nothing was raised")
+        if not isinstance(value, self.kind):
+            return False
+        self.value = value
+        if self.text is not None and self.text not in str(value):
+            raise AssertionError(f"expected {self.text!r} in the message {str(value)!r}")
+        return True
+
+
+def _name(kind):
+    if isinstance(kind, tuple):
+        return " or ".join([item.__name__ for item in kind])
+    return kind.__name__

@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0101] Error: iterable unpacking cannot be used in comprehension
+   ╭─[ star_in_comprehension.rspy:2:9 ]
+   │
+ 2 │ flat = [*row for row in rows]
+   │         ──┬─  
+   │           ╰─── iterable unpacking cannot be used in comprehension
+───╯

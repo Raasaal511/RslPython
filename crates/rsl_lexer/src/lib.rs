@@ -15,6 +15,8 @@ pub enum TokenKind {
     BigInt(String),
     /// String literal.
     String(String),
+    /// Bytes literal.
+    Bytes(Vec<u8>),
     /// f-string literal.
     Format(Vec<FormatToken>),
     /// `class`
@@ -193,6 +195,7 @@ impl TokenKind {
             Self::Float(value) => format!("float `{value}`"),
             Self::BigInt(value) => format!("integer `{value}`"),
             Self::String(_) => "string".to_string(),
+            Self::Bytes(_) => "bytes".to_string(),
             Self::Format(_) => "f-string".to_string(),
             Self::With => "`with`".to_string(),
             Self::Is => "`is`".to_string(),
@@ -322,6 +325,7 @@ pub fn lex(source: &str) -> LexOutput {
 struct StringPrefix {
     raw: bool,
     format: bool,
+    bytes: bool,
 }
 
 struct Lexer<'a> {
@@ -582,12 +586,13 @@ impl<'a> Lexer<'a> {
                 }
             }
             '"' | '\'' => self.lex_string(start, ch, StringPrefix::default()),
-            'r' | 'R' | 'f' | 'F' if self.string_prefix(ch).is_some() => {
+            'r' | 'R' | 'f' | 'F' | 'b' | 'B' if self.string_prefix(ch).is_some() => {
                 let prefix = self.string_prefix(ch).unwrap_or_default();
-                if prefix.raw && prefix.format {
-                    self.bump();
+                let mut quote = self.bump();
+                // The second letter of `rf` or `rb`.
+                if quote.is_alphabetic() {
+                    quote = self.bump();
                 }
-                let quote = self.bump();
                 self.lex_string(start, quote, prefix);
             }
             ch if ch.is_ascii_digit() => self.lex_number(start),
@@ -616,11 +621,13 @@ impl<'a> Lexer<'a> {
     fn string_prefix(&self, first: char) -> Option<StringPrefix> {
         let first = first.to_ascii_lowercase();
         let next = self.peek_char().to_ascii_lowercase();
-        let both = matches!((first, next), ('r', 'f') | ('f', 'r'));
+        let both = matches!((first, next), ('r', 'f' | 'b') | ('f' | 'b', 'r'));
         let quote = if both { self.peek_next() } else { next };
+        let has = |letter| first == letter || both && next == letter;
         matches!(quote, '"' | '\'').then_some(StringPrefix {
-            raw: both || first == 'r',
-            format: both || first == 'f',
+            raw: has('r'),
+            format: has('f'),
+            bytes: has('b'),
         })
     }
 
@@ -782,7 +789,7 @@ impl<'a> Lexer<'a> {
                         value.push(self.bump());
                     }
                 }
-                '\\' => self.lex_escape(&mut value),
+                '\\' => self.lex_escape(&mut value, prefix.bytes),
                 '{' if prefix.format && !self.eat('{') => {
                     if !value.is_empty() {
                         parts.push(FormatToken::Text(std::mem::take(&mut value)));
@@ -823,13 +830,24 @@ impl<'a> Lexer<'a> {
                 parts.push(FormatToken::Text(value));
             }
             TokenKind::Format(parts)
+        } else if prefix.bytes {
+            // Escapes such as `\xff` were read as the character with the same code.
+            let bytes = value.chars().map(|ch| u8::try_from(ch).unwrap_or(b'?'));
+            if !self.source[start..self.offset()].is_ascii() {
+                self.diagnostics.push(Diagnostic::error(
+                    ErrorCode::UnexpectedChar,
+                    "bytes can only contain ASCII characters; write `\"...\".encode()` for other text",
+                    Span::new(start as u32, self.offset() as u32),
+                ));
+            }
+            TokenKind::Bytes(bytes.collect())
         } else {
             TokenKind::String(value)
         };
         self.push(kind, start, self.offset());
     }
 
-    fn lex_escape(&mut self, value: &mut String) {
+    fn lex_escape(&mut self, value: &mut String, bytes: bool) {
         if self.is_eof() {
             return;
         }
@@ -843,8 +861,8 @@ impl<'a> Lexer<'a> {
             '\n' => return,
             '\\' | '\'' | '"' => return value.push(escaped),
             'x' => 2,
-            'u' => 4,
-            'U' => 8,
+            'u' if !bytes => 4,
+            'U' if !bytes => 8,
             other => {
                 value.push('\\');
                 return value.push(other);

@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0102] Error: expected `:`, found `}`
+   ╭─[ dict_spread_mixed.rspy:1:19 ]
+   │
+ 1 │ x = {**{"a": 1}, 2}
+   │                   ┬  
+   │                   ╰── expected `:`, found `}`
+───╯

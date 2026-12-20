@@ -57,6 +57,8 @@ pub enum StmtKind {
         condition: Expr,
         /// Loop body.
         body: Vec<Stmt>,
+        /// Body that runs when the loop ends without `break`.
+        else_body: Vec<Stmt>,
     },
     /// For loop.
     For {
@@ -66,6 +68,8 @@ pub enum StmtKind {
         iter: Expr,
         /// Loop body.
         body: Vec<Stmt>,
+        /// Body that runs when the loop ends without `break`.
+        else_body: Vec<Stmt>,
     },
     /// Chained or unpacking assignment, such as `a, b = pair` or `a = b = 1`.
     Unpack {
@@ -102,6 +106,15 @@ pub enum StmtKind {
         items: Vec<(Expr, Option<Expr>)>,
         /// Protected body.
         body: Vec<Stmt>,
+        /// Whether it is `async with`.
+        is_async: bool,
+    },
+    /// Annotation without a value, such as `x: int`.
+    Declare {
+        /// Variable or field.
+        name: String,
+        /// Strict type.
+        annotation: TypeExpr,
     },
     /// Assignment to an attribute.
     AssignAttr {
@@ -109,6 +122,8 @@ pub enum StmtKind {
         target: Expr,
         /// Attribute name.
         name: String,
+        /// Type of the field, as in `self.x: int = 1`.
+        annotation: Option<TypeExpr>,
         /// Assigned value.
         value: Expr,
     },
@@ -243,10 +258,43 @@ pub struct Param {
 /// Type annotation expression.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeExpr {
-    /// Type name.
-    pub name: String,
+    /// Annotation kind.
+    pub kind: TypeExprKind,
     /// Span covering the annotation.
     pub span: Span,
+}
+
+/// Type annotation kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypeExprKind {
+    /// `int` or a class name.
+    Name(String),
+    /// `list[int]`.
+    Generic {
+        /// Name before the brackets.
+        name: String,
+        /// Types in the brackets.
+        args: Vec<TypeExpr>,
+    },
+    /// `int | None`.
+    Union(Vec<TypeExpr>),
+    /// `...` in `tuple[int, ...]`.
+    Ellipsis,
+}
+
+impl std::fmt::Display for TypeExpr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let joined = |types: &[Self], separator: &str| {
+            let texts: Vec<String> = types.iter().map(ToString::to_string).collect();
+            texts.join(separator)
+        };
+        match &self.kind {
+            TypeExprKind::Name(name) => f.write_str(name),
+            TypeExprKind::Generic { name, args } => write!(f, "{name}[{}]", joined(args, ", ")),
+            TypeExprKind::Union(members) => f.write_str(&joined(members, " | ")),
+            TypeExprKind::Ellipsis => f.write_str("..."),
+        }
+    }
 }
 
 /// Expression node.
@@ -269,6 +317,8 @@ pub enum ExprKind {
     Float(f64),
     /// String literal.
     String(String),
+    /// Bytes literal.
+    Bytes(Vec<u8>),
     /// Boolean literal.
     Bool(bool),
     /// `None`.
@@ -277,8 +327,12 @@ pub enum ExprKind {
     Name(String),
     /// List literal.
     List(Vec<Expr>),
-    /// Dict literal.
+    /// Dict literal. An entry `**mapping` has the key `DictSpread` and the mapping as value.
     Dict(Vec<(Expr, Expr)>),
+    /// Key of the entry `**mapping` of a dict literal.
+    DictSpread,
+    /// `*value` in a list, tuple, or set display, or a target that collects the rest.
+    Starred(Box<Expr>),
     /// Unary operator.
     Unary {
         /// Operator.
@@ -587,7 +641,7 @@ fn line(out: &mut String, indent: usize, text: &str) {
 fn typed_name(name: &str, annotation: Option<&TypeExpr>) -> String {
     annotation.map_or_else(
         || name.to_string(),
-        |annotation| format!("{name}: {}", annotation.name),
+        |annotation| format!("{name}: {annotation}"),
     )
 }
 
@@ -654,13 +708,16 @@ fn dump_stmt(stmt: &Stmt, indent: usize, out: &mut String) {
         StmtKind::Assert { condition, .. } => format!("Assert {}", expr_text(condition)),
         StmtKind::Global(names) => format!("Global {}", names.join(", ")),
         StmtKind::Nonlocal(names) => format!("Nonlocal {}", names.join(", ")),
+        StmtKind::Declare { name, annotation } => format!("Declare {name}: {annotation}"),
         StmtKind::AssignAttr {
             target,
             name,
+            annotation,
             value,
         } => format!(
-            "AssignAttr {}.{name} = {}",
+            "AssignAttr {}.{} = {}",
             expr_text(target),
+            typed_name(name, annotation.as_ref()),
             expr_text(value)
         ),
         StmtKind::AssignIndex {
@@ -701,7 +758,7 @@ fn dump_stmt(stmt: &Stmt, indent: usize, out: &mut String) {
             let returns = function
                 .return_type
                 .as_ref()
-                .map_or_else(String::new, |ty| format!(" -> {}", ty.name));
+                .map_or_else(String::new, |ty| format!(" -> {ty}"));
             line(
                 out,
                 indent,
@@ -727,21 +784,37 @@ fn dump_stmt(stmt: &Stmt, indent: usize, out: &mut String) {
             }
             return dump_section("Else", else_body, indent, out);
         }
-        StmtKind::While { condition, body } => {
+        StmtKind::While {
+            condition,
+            body,
+            else_body,
+        } => {
             line(out, indent, &format!("While {}", expr_text(condition)));
-            return dump_stmts(body, indent + 1, out);
+            dump_stmts(body, indent + 1, out);
+            return dump_section("Else", else_body, indent, out);
         }
-        StmtKind::For { target, iter, body } => {
+        StmtKind::For {
+            target,
+            iter,
+            body,
+            else_body,
+        } => {
             line(
                 out,
                 indent,
                 &format!("For {} in {}", expr_text(target), expr_text(iter)),
             );
-            return dump_stmts(body, indent + 1, out);
+            dump_stmts(body, indent + 1, out);
+            return dump_section("Else", else_body, indent, out);
         }
-        StmtKind::With { items, body } => {
+        StmtKind::With {
+            items,
+            body,
+            is_async,
+        } => {
             let managers: Vec<String> = items.iter().map(|(expr, _)| expr_text(expr)).collect();
-            line(out, indent, &format!("With {}", managers.join(", ")));
+            let word = if *is_async { "AsyncWith" } else { "With" };
+            line(out, indent, &format!("{word} {}", managers.join(", ")));
             return dump_stmts(body, indent + 1, out);
         }
         StmtKind::Try {
@@ -795,13 +868,17 @@ fn expr_text(expr: &Expr) -> String {
         ExprKind::BigInt(value) => value.clone(),
         ExprKind::Float(value) => value.to_string(),
         ExprKind::String(value) => format!("\"{value}\""),
+        ExprKind::Bytes(value) => format!("b\"{}\"", value.escape_ascii()),
         ExprKind::Bool(value) => if *value { "True" } else { "False" }.to_string(),
         ExprKind::None => "None".to_string(),
         ExprKind::Name(name) => name.clone(),
         ExprKind::Dict(pairs) => {
             let pairs: Vec<String> = pairs
                 .iter()
-                .map(|(key, value)| format!("{}: {}", expr_text(key), expr_text(value)))
+                .map(|(key, value)| match key.kind {
+                    ExprKind::DictSpread => format!("**{}", expr_text(value)),
+                    _ => format!("{}: {}", expr_text(key), expr_text(value)),
+                })
                 .collect();
             format!("{{{}}}", pairs.join(", "))
         }
@@ -902,5 +979,7 @@ fn expr_text(expr: &Expr) -> String {
         }
         ExprKind::Attr { target, name } => format!("{}.{name}", expr_text(target)),
         ExprKind::Await(inner) => format!("await {}", expr_text(inner)),
+        ExprKind::Starred(inner) => format!("*{}", expr_text(inner)),
+        ExprKind::DictSpread => "**".to_string(),
     }
 }

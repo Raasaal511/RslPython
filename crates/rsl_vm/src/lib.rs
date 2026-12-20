@@ -9,24 +9,44 @@ use rsl_diagnostics::{DiagnosticBag, SourceFile};
 use rsl_types::TypeEnv;
 
 mod builtins;
+mod bytes;
+mod crypto;
+mod datetime;
 mod dict;
 mod error;
+mod files;
 mod format;
 mod http;
 mod interp;
 mod json;
+mod logging;
 mod methods;
 mod modules;
 mod number;
 mod ops;
+mod percent;
+mod postgres;
+mod quick;
+mod random;
+mod regex;
 mod serve;
+mod sewn;
+mod shape;
+mod step;
+mod stop;
+mod stream;
+mod system;
 mod task;
+mod testing;
 mod unboxed;
 mod value;
 mod wire;
 
 use interp::Vm;
 use modules::Output;
+pub use modules::is_builtin;
+pub use system::set_arguments;
+pub use testing::{FileResult, TestResult};
 
 /// Stack size of the thread that should run programs.
 ///
@@ -42,6 +62,8 @@ pub struct RunOutput {
     pub diagnostics: DiagnosticBag,
     /// File that the diagnostics point into.
     pub source: Arc<SourceFile>,
+    /// Exit code of the process, when the program ended with `SystemExit`.
+    pub exit: Option<i32>,
 }
 
 /// Compiles and runs source, capturing its output.
@@ -86,7 +108,7 @@ impl Session {
 
     fn with_output(output: Output) -> Self {
         let mut vm = Vm::new(output);
-        let namespace = vm.add_namespace();
+        let namespace = vm.add_namespace("__main__", "");
         let mut session = Self {
             vm,
             env: TypeEnv::default(),
@@ -122,19 +144,31 @@ impl Session {
 
     fn run_as(&mut self, name: &str, source: &str, mode: Mode) -> RunOutput {
         let mut source = Arc::new(SourceFile::new(name, source));
+        let TypeEnv { project, file, .. } = self.vm.type_env("", name);
+        (self.env.project, self.env.file) = (project, file);
         let compiled = compile_source_in(&source, &self.env, mode);
         let mut diagnostics = compiled.diagnostics;
+        let mut exit = None;
         if let Some(chunk) = compiled.module {
             // Names bound before an error stay defined, so their types must stay known too.
             self.env = compiled.env;
             if let Err(raised) = self.vm.run_module(&chunk, self.namespace) {
-                let text = self.vm.describe_raise(&raised);
-                let (diagnostic, origin) = raised.into_diagnostic(text);
-                diagnostics.push(diagnostic);
-                source = origin.unwrap_or(source);
+                if let Some(ended) = self.vm.system_exit(&raised) {
+                    exit = Some(ended);
+                } else {
+                    let text = self.vm.describe_raise(&raised);
+                    let (diagnostic, origin) = raised.into_diagnostic(text);
+                    diagnostics.push(diagnostic);
+                    source = origin.unwrap_or(source);
+                }
             }
         }
         self.vm.output.flush();
+        stream::flush_all();
+        // The message comes after the printed output, as on a terminal.
+        if let Some(message) = exit.as_mut().and_then(|ended| ended.message.take()) {
+            eprintln!("{message}");
+        }
         let stdout = match &mut self.vm.output {
             Output::Capture(text) => std::mem::take(text),
             Output::Stdout(..) => String::new(),
@@ -143,6 +177,7 @@ impl Session {
             stdout,
             diagnostics,
             source,
+            exit: exit.map(|ended| ended.code),
         }
     }
 }
@@ -345,7 +380,7 @@ mod tests {
     }
 
     /// Starts a server program on a free port and returns the port.
-    fn start_server(program: impl FnOnce(u16) -> String) -> u16 {
+    pub fn start_server(program: impl FnOnce(u16) -> String) -> u16 {
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .and_then(|probe| probe.local_addr())
             .unwrap_or_else(|error| panic!("free port: {error}"))
@@ -365,7 +400,7 @@ mod tests {
     }
 
     /// Sends the parts with pauses and returns the whole response.
-    fn exchange(port: u16, parts: &[&str]) -> String {
+    pub fn exchange(port: u16, parts: &[&str]) -> String {
         use std::io::{Read, Write};
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))
             .unwrap_or_else(|error| panic!("connect: {error}"));
@@ -401,6 +436,11 @@ async def user(req):
 @app.post("/echo")
 async def echo(req):
     return {"status": 201, "body": req["json"]}
+
+@app.post("/bytes")
+async def reverse(req):
+    print(req["body"])
+    return req["content"][::-1]
 
 @app.get("/task")
 async def run(req):
@@ -442,6 +482,28 @@ async def secret(req):
                     Content-Type: application/json\r\nContent-Length: 7\r\n\r\n";
         let echoed = exchange(port, &[head, "{\"a\"", ":1}"]);
         assert!(echoed.ends_with(r#"{"a":1}"#), "{echoed}");
+        let wrong = exchange(port, &[head, "{\"a\"", ":1 "]);
+        assert!(wrong.starts_with("HTTP/1.1 400"), "{wrong}");
+    }
+
+    #[test]
+    fn exchanges_bytes() {
+        let port = start_server(|port| format!("{ROUTES}\napp.run({port}, workers=1)\n"));
+        let source = format!(
+            "import http\n\
+             client = http.Client(\"http://127.0.0.1:{port}\")\n\
+             res = client.post(\"/bytes\", b\"\\x00\\xff\\xfeA\")\n\
+             print(res.content, res.header(\"content-type\"), len(res.text))\n\
+             req = client.request(\"POST\", \"/bytes\").body(b\"\\xff\")\n\
+             print(client.send(req).content)\n\
+             print(client.post(\"/bytes\", \"abc\").text)\n"
+        );
+        let output = run_source(&source);
+        assert!(!output.diagnostics.has_errors(), "{:?}", output.diagnostics);
+        assert_eq!(
+            output.stdout,
+            "b'A\\xfe\\xff\\x00' application/octet-stream 4\nb'\\xff'\ncba\n"
+        );
     }
 
     #[test]

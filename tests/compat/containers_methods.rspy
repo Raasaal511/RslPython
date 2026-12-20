@@ -1,0 +1,132 @@
+# Methods of list, tuple, dict and set with their arguments and error messages.
+xs = [3, 1, 2, 1]
+print(xs.index(1), xs.index(1, 2), xs.index(1, -2), xs.index(2, 0, 3), xs.count(1), xs.count(9))
+ys = xs.copy()
+ys.append(5)
+print(xs, ys, [].copy(), xs is ys)
+ys.insert(0, "a")
+ys.insert(-1, "b")
+ys.insert(100, "c")
+ys.insert(-100, "d")
+print(ys)
+ys.remove("b")
+ys.remove(1)
+print(ys, ys.pop(), ys.pop(0), ys)
+ys.extend(range(2))
+ys.extend((7,))
+print(ys)
+ys.reverse()
+print(ys)
+ys.clear()
+print(ys, len(ys))
+words = ["pear", "Apple", "fig"]
+words.sort()
+print(words)
+words.sort(key=len)
+print(words)
+words.sort(key=len, reverse=True)
+print(words)
+nums = [5, 2, 8]
+nums.sort(reverse=True)
+print(nums, sorted(nums, key=lambda n: -n))
+t = (1, 2, 1, 3)
+print(t.count(1), t.count(7), t.index(2), t.index(1, 1), t.index(3, -2), t.index(1, 0, 3))
+print(t.count(True), (1.0, 2).index(2), (1, 2).index(2.0))
+d = {"a": 1, "b": 2}
+print(d.get("a"), d.get("z"), d.get("z", 0), d.copy(), d.copy() == d)
+print(d.pop("a"), d.pop("a", "none"), d.pop("zz", None), d)
+d["c"] = 3
+print(d.popitem(), d.popitem(), d)
+print(d.setdefault("k", 5), d.setdefault("k", 6), d.setdefault("n"), d)
+d.clear()
+print(d, len(d))
+d.update({"x": 1})
+d.update([("y", 2), ["z", 3]])
+d.update(w=4)
+d.update({"x": 10}, v=5)
+d.update()
+d.update([])
+print(d, sorted(d.items()), sorted(d.keys()), sorted(d.values()))
+print(dict.fromkeys(["a", "b"]), dict.fromkeys("xy", 0), dict.fromkeys(range(2), "v"), dict.fromkeys([]))
+e = {"k": 1}
+f = e.copy()
+f["k"] = 2
+print(e, f)
+s = {1, 2, 3}
+print(sorted(s.union([3, 4], (5,))), sorted(s.union()), sorted(s.intersection([2, 3, 9], {3, 2})), sorted(s.intersection()))
+print(sorted(s.difference([1], (2,))), sorted(s.difference()), sorted(s.symmetric_difference([3, 4])), s.isdisjoint([7]), s.isdisjoint("ab"))
+print(s.issubset([1, 2, 3, 4]), s.issubset(range(2)), s.issuperset([1, 2]), s.issuperset(()), {1}.issubset({1}))
+s.add(9)
+s.discard(9)
+s.discard(42)
+print(sorted(s), s.pop() in {1, 2, 3}, len(s))
+s.remove(1) if False else s.clear()
+print(s, len(s), s.copy(), set().union([1], [1]))
+u = {1, 2}
+u.update([2, 3], (4,), {5})
+u.update()
+print(sorted(u))
+u.difference_update([1], (2,))
+print(sorted(u))
+u.intersection_update([3, 4, 9], {4})
+print(sorted(u))
+v = {1, 2, 3}
+v.symmetric_difference_update([3, 4])
+print(sorted(v))
+w = {1, 2}
+w.intersection_update()
+print(sorted(w))
+w.difference_update()
+print(sorted(w), w.union(), sorted(w.symmetric_difference(set())))
+try:
+    [1].remove(2)
+except ValueError as e:
+    print(e)
+try:
+    [1].index(2)
+except ValueError as e:
+    print(e)
+try:
+    [1, 2].index(2, 0, 1)
+except ValueError as e:
+    print(e)
+try:
+    (1,).index(3)
+except ValueError as e:
+    print(e)
+try:
+    (1,).index(1, 1)
+except ValueError as e:
+    print(e)
+try:
+    [].pop()
+except IndexError as e:
+    print(e)
+try:
+    {}.popitem()
+except KeyError as e:
+    print(e)
+try:
+    {"a": 1}.pop("b")
+except KeyError as e:
+    print(e)
+try:
+    set().pop()
+except KeyError as e:
+    print(e)
+try:
+    {1}.remove(2)
+except KeyError as e:
+    print(e)
+try:
+    d.update(1, 2)
+except TypeError as e:
+    print(e)
+try:
+    d.update([1])
+except TypeError as e:
+    print(e)
+try:
+    d.update([(1, 2, 3)])
+except ValueError as e:
+    print(e)

@@ -1,0 +1,17 @@
+True True
+PatternError missing ), unterminated subpattern at position 0
+TypeError re does not support bytes, use str
+TypeError re does not support bytes, use str
+TypeError re does not support bytes, use str
+['ab&&'] ['a~b'] ['a|b']
+['[a']
+RuntimeError regular expression is too complex: backtracking limit exceeded
+None
+['12', 'nothing']
+True <class 'Pattern'> True
+TypeError expected `Match | None`, found `Pattern`
+True
+PatternError too many nested groups at position 60
+PatternError too many nested groups at position 180
+True
+PatternError regular expression is too large

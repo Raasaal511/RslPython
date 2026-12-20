@@ -14,23 +14,23 @@ Rules:
   with the same properties, and `fib(n - 1) + fib(n - 3)` has to stay correct.
 - A wrong result fails the run, however fast it was.
 
-Measured on a 2-core Intel Xeon 2.1 GHz under Linux with CPython 3.13. Timings on a shared machine
-vary by about 20 percent, so run it on yours.
+Measured on an Apple M4 under macOS with CPython 3.12.4, median of 21 runs. `0.2.0` is the previous release
+on the same machine. Other processors give other ratios, so run it on yours.
 
-| bench | CPython ms | RslPython ms | speedup |
-| --- | ---: | ---: | ---: |
-| calls | 95.2 | 23.9 | 3.98x |
-| calls_typed | 59.2 | 22.5 | 2.63x |
-| dicts | 51.0 | 41.4 | 1.23x |
-| fib | 51.5 | 22.5 | 2.28x |
-| fib_typed | 51.6 | 22.0 | 2.34x |
-| floats | 73.9 | 64.0 | 1.15x |
-| lists | 73.3 | 90.3 | 0.81x |
-| loop | 197.6 | 56.1 | 3.52x |
-| loop_typed | 205.7 | 54.4 | 3.78x |
-| methods | 63.5 | 61.4 | 1.03x |
-| primes | 104.7 | 28.5 | 3.68x |
-| strings | 72.7 | 60.9 | 1.20x |
+| bench | CPython ms | 0.2.0 ms | RslPython ms | speedup over CPython |
+| --- | ---: | ---: | ---: | ---: |
+| calls | 40.1 | 9.8 | 8.5 | 4.73x |
+| calls_typed | 39.7 | 9.7 | 8.5 | 4.67x |
+| dicts | 35.7 | 15.6 | 9.2 | 3.87x |
+| fib | 34.0 | 10.9 | 11.0 | 3.08x |
+| fib_typed | 34.0 | 10.9 | 11.1 | 3.07x |
+| floats | 62.4 | 18.6 | 7.9 | 7.91x |
+| lists | 37.3 | 21.5 | 11.3 | 3.30x |
+| loop | 118.2 | 14.2 | 11.1 | 10.65x |
+| loop_typed | 116.7 | 14.3 | 11.1 | 10.51x |
+| methods | 37.4 | 20.9 | 12.7 | 2.94x |
+| primes | 48.4 | 12.9 | 12.4 | 3.91x |
+| strings | 39.5 | 23.2 | 14.8 | 2.67x |
 
 ## HTTP
 

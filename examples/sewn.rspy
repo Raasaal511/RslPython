@@ -1,0 +1,62 @@
+"""A small API with SewnAPI. Run it and open http://127.0.0.1:8080/docs"""
+
+from dataclasses import dataclass
+import sewn
+
+@dataclass
+class NewTodo:
+    title: str
+    done: bool = False
+    tags: list[str] | None = None
+
+@dataclass
+class Todo:
+    id: int
+    title: str
+    done: bool
+    tags: list[str]
+
+app = sewn.App(title="Todo API", version="1.0.0")
+# Every worker has its own copy of this dict, so the example runs one worker.
+# A real service keeps its data in a database.
+todos: dict[int, Todo] = {1: Todo(1, "Try SewnAPI", False, ["demo"])}
+last_id = 1
+
+def find(id: int) -> Todo:
+    todo = todos.get(id)
+    if todo is None:
+        raise sewn.HTTPError(404, f"no todo {id}")
+    return todo
+
+@app.get("/health", tags=["service"])
+async def health() -> dict[str, str]:
+    return {"state": "ok"}
+
+@app.get("/todos", tags=["todos"])
+async def list_todos(done: bool | None = None, limit: int = 20) -> list[Todo]:
+    found = [todo for todo in todos.values() if done is None or todo.done == done]
+    return found[:limit]
+
+@app.get("/todos/{id}", tags=["todos"])
+async def get_todo(id: int) -> Todo:
+    return find(id)
+
+@app.post("/todos", status=201, tags=["todos"])
+async def create_todo(body: NewTodo) -> Todo:
+    global last_id
+    last_id += 1
+    todo = Todo(last_id, body.title, body.done, body.tags or [])
+    todos[todo.id] = todo
+    return todo
+
+@app.put("/todos/{id}", tags=["todos"])
+async def replace_todo(id: int, body: NewTodo) -> Todo:
+    todo = Todo(find(id).id, body.title, body.done, body.tags or [])
+    todos[id] = todo
+    return todo
+
+@app.delete("/todos/{id}", status=204, tags=["todos"])
+async def delete_todo(id: int) -> None:
+    del todos[find(id).id]
+
+app.run(8080, workers=1)

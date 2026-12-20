@@ -1,0 +1,5 @@
+total: int = 0
+for n in [1, 2]:
+    pass
+else:
+    total = "none"

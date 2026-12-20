@@ -45,6 +45,7 @@ impl Dict {
         self.table.is_empty()
     }
 
+    #[inline]
     fn find(&self, hash: u64, key: &Value) -> Option<usize> {
         self.table
             .find(hash, |index| {
@@ -85,18 +86,49 @@ impl Dict {
     /// Inserts or replaces a value, keeping the position of an existing key.
     pub fn insert(&mut self, key: Value, value: Value) -> Result<Option<Value>> {
         let hash = hash_value(&key)?;
-        if let Some(index) = self.find(hash, &key)
-            && let Some(entry) = &mut self.entries[index]
-        {
-            return Ok(Some(std::mem::replace(&mut entry.value, value)));
+        match self.replace(hash, &key, value) {
+            Ok(old) => Ok(Some(old)),
+            Err(value) => {
+                self.push(hash, key, value);
+                Ok(None)
+            }
         }
+    }
+
+    /// Like `insert`, but copies the key only when it is new.
+    pub fn set(&mut self, key: &Value, value: Value) -> Result<Option<Value>> {
+        let hash = hash_value(key)?;
+        match self.replace(hash, key, value) {
+            Ok(old) => Ok(Some(old)),
+            Err(value) => {
+                self.push(hash, key.clone(), value);
+                Ok(None)
+            }
+        }
+    }
+
+    /// Replaces the value of an existing key, or gives the new value back.
+    #[inline]
+    fn replace(
+        &mut self,
+        hash: u64,
+        key: &Value,
+        value: Value,
+    ) -> std::result::Result<Value, Value> {
+        match self.find(hash, key).map(|index| &mut self.entries[index]) {
+            Some(Some(entry)) => Ok(std::mem::replace(&mut entry.value, value)),
+            _ => Err(value),
+        }
+    }
+
+    /// Adds a key that is not present.
+    fn push(&mut self, hash: u64, key: Value, value: Value) {
         let index = self.entries.len();
         self.entries.push(Some(Entry { hash, key, value }));
         let entries = &self.entries;
         self.table.insert_unique(hash, index, |index| {
             entries[*index].as_ref().map_or(0, |entry| entry.hash)
         });
-        Ok(None)
     }
 
     /// Inserts a string key that is known to be hashable.
@@ -176,16 +208,21 @@ fn hash_str(text: &str) -> u64 {
     hasher.finish()
 }
 
+/// Seed of integer hashes.
+static SEED: LazyLock<u64> = LazyLock::new(|| HASHER.hash_one(0_u64));
+
+/// Multiplies and folds the halves, so every bit of the key reaches both ends of the hash.
+#[inline]
 fn hash_int(value: i64) -> u64 {
-    let mut hasher = HASHER.build_hasher();
-    hasher.write_i64(value);
-    hasher.finish()
+    let mixed = u128::from(value.cast_unsigned() ^ *SEED) * 0x9e37_79b9_7f4a_7c15;
+    (mixed as u64) ^ ((mixed >> 64) as u64)
 }
 
 /// Hashes a value, or raises `TypeError` for mutable ones.
+#[inline]
 pub fn hash_value(value: &Value) -> Result<u64> {
     Ok(match value {
-        Value::Str(text) => hash_str(text),
+        Value::Str(text) => text.cached_hash(hash_str),
         Value::Int(number) => hash_int(*number),
         Value::Bool(flag) => hash_int(i64::from(*flag)),
         Value::Float(number) => {
@@ -198,6 +235,12 @@ pub fn hash_value(value: &Value) -> Result<u64> {
         }
         Value::Big(number) => hash_str(&number.to_string()),
         Value::None => hash_int(0x6e6f_6e65),
+        Value::Bytes(bytes) => {
+            let mut hasher = HASHER.build_hasher();
+            hasher.write(bytes);
+            hasher.finish()
+        }
+        Value::Moment(moment) => hash_int(moment.hash()),
         Value::Tuple(items) => {
             let mut hasher = HASHER.build_hasher();
             hasher.write_usize(items.len());

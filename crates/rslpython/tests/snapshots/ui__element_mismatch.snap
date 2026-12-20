@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0202] Error: the collection holds `int`, found `str`
+   ╭─[ element_mismatch.rspy:2:17 ]
+   │
+ 2 │ prices["tea"] = "3"
+   │                 ─┬─  
+   │                  ╰─── the collection holds `int`, found `str`
+───╯

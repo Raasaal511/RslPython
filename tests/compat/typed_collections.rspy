@@ -1,0 +1,110 @@
+# Annotations with element types and `|`. CPython ignores them, so the results have to match.
+
+
+class User:
+    def __init__(self, name: str, email: str | None = None, tags: list[str] | None = None):
+        self.name = name
+        self.email = email
+        self.tags = tags or []
+
+    def title(self) -> str:
+        return self.name.upper()
+
+
+def total(prices: dict[str, int], names: list[str]) -> int:
+    result: int = 0
+    for name in names:
+        result += prices.get(name, 0)
+    return result
+
+
+def find(users: list[User], name: str) -> User | None:
+    for user in users:
+        if user.name == name:
+            return user
+    return None
+
+
+def describe(value: int | str | None) -> str:
+    if value is None:
+        return "nothing"
+    if isinstance(value, int):
+        number: int = value
+        return "number " + str(number + 1)
+    text: str = value
+    return "text " + text.upper()
+
+
+users: list[User] = [User("ann", "a@b.c"), User("bob", tags=["x"])]
+print(total({"tea": 3, "cake": 5}, ["tea", "cake", "milk"]))
+print([describe(value) for value in [1, "a", None]])
+
+found: User | None = find(users, "bob")
+if found is not None:
+    print(found.title(), found.tags)
+missing = find(users, "eve")
+print(missing is None)
+
+
+def label(user: User | None) -> str:
+    return user.title() if user else "guest"
+
+
+print(label(None), label(users[0]))
+
+# A variable that starts as None and is filled in a loop.
+longest: str | None = None
+for word in ["a", "ccc", "bb"]:
+    if longest is None or len(word) > len(longest):
+        longest = word
+if longest:
+    width: int = len(longest)
+    print(longest, width)
+
+# After a default, an early exit, an assert, or a handler the value is known.
+def choose(name: str | None, other: str | None) -> str:
+    if name is None:
+        name = "default"
+    assert other is not None
+    result: str = name + other
+    return result
+
+
+def number(text: str) -> int:
+    parsed: int | None = None
+    try:
+        parsed = int(text)
+    except ValueError:
+        return -1
+    return parsed
+
+
+print(choose(None, "!"), choose("x", "?"), number("12"), number("z"))
+
+pair: tuple[int, str] = (1, "a")
+points: tuple[int, ...] = (1, 2, 3)
+first: int = pair[0]
+nested: dict[str, list[int]] = {"a": [1], "b": []}
+nested["c"] = [first]
+nested["b"].append(7)
+unique: set[int] = {x % 3 for x in points}
+for key, values in nested.items():
+    size: int = len(values)
+    print(key, size, end=" ")
+print(pair, points, nested, sorted(unique))
+empty: list[int] = []
+empty.append(1)
+empty += [2]
+empty[0] = 5
+counts: dict[str, int] = {}
+for letter in "abca":
+    counts[letter] = counts.get(letter, 0) + 1
+    counts[letter] += 1
+print(empty, counts)
+words: list[str] = "b a".split()
+ordered: list[str] = sorted(words)
+for index, word in enumerate(ordered):
+    position: int = index
+    current: str = word
+    print(position, current, end=" ")
+print()

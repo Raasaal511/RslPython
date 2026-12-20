@@ -4,10 +4,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use crate::builtins::natives;
-use crate::error::{Location, Raise, Result, raise, type_error};
+use crate::error::{DETAILS, Location, Raise, Result, raise, type_error};
 use crate::http::Pending;
 use crate::interp::Vm;
 use crate::modules::Output;
+use crate::stream;
 use crate::value::{Native, Sym, Value};
 use crate::wire::Snapshot;
 
@@ -38,22 +39,31 @@ pub struct Failure {
     pub message: String,
     /// Where it was raised.
     pub origin: Option<Location>,
+    /// Fields of a `PostgresError`.
+    pub details: Vec<(&'static str, String)>,
 }
 
 impl Failure {
-    /// Creates a network failure.
-    pub fn http(message: impl Into<String>) -> Self {
+    /// Creates a failure of any kind.
+    pub fn new(kind: &'static str, message: impl Into<String>) -> Self {
         Self {
-            kind: "HttpError",
+            kind,
             message: message.into(),
             origin: None,
+            details: Vec::new(),
         }
+    }
+
+    /// Creates a network failure.
+    pub fn http(message: impl Into<String>) -> Self {
+        Self::new("HttpError", message)
     }
 
     /// Converts the failure into an exception of this thread.
     pub fn into_raise(self) -> Box<Raise> {
         let mut raised = raise(self.kind, self.message);
         raised.origin = self.origin;
+        raised.details = self.details;
         raised
     }
 
@@ -72,6 +82,14 @@ impl Failure {
                     .find(|(name, _)| *name == class.name)
             });
         let kind = class.map_or("RuntimeError", |(name, _)| *name);
+        let mut details = Vec::new();
+        if kind == "PostgresError" {
+            for name in DETAILS {
+                if let Some(Value::Str(text)) = instance.field(Sym::new(name)) {
+                    details.push((name, text.to_string()));
+                }
+            }
+        }
         if let Some(Value::Tuple(args)) = instance.field(Sym::new("args"))
             && let [Value::Str(message)] = args.as_slice()
         {
@@ -80,6 +98,7 @@ impl Failure {
                 kind,
                 message: message.to_string(),
                 origin,
+                details,
             };
         }
         let message = text
@@ -89,6 +108,7 @@ impl Failure {
             kind,
             message,
             origin,
+            details,
         }
     }
 }
@@ -202,6 +222,7 @@ fn run_all(programs: Vec<Snapshot>, jobs: Vec<(usize, Snapshot)>) -> Result {
                             Some(outcome);
                         worker = Some((program, current));
                     }
+                    stream::flush_all();
                 })?;
         }
         std::io::Result::Ok(())

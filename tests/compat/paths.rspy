@@ -1,0 +1,40 @@
+import os.path
+from os.path import basename, join as joined
+
+
+def attempt(work):
+    try:
+        print("no error", work())
+    except OSError as err:
+        print(type(err).__name__, str(err).replace(base, "BASE"))
+
+
+base = os.path.join(os.getcwd(), f"paths-test-{os.getpid()}")
+for path in ["", "/", "a", "a/", "a/b", "/a", "//a", "a//b", "a/b/", ".", "..", "a/.b", "a/..b.c", "x.tar.gz", "a.b/c", ".x.y", "...", "a.", "é.ж"]:
+    print(repr(path), os.path.split(path), os.path.basename(path), os.path.dirname(path), os.path.splitext(path), os.path.isabs(path))
+print(os.path.join("a", "b", "/c", "d"), os.path.join("a", ""), os.path.join("a/", "b"), os.path.join("a"))
+print(os.path.abspath("x/../y/./z") == os.path.join(os.getcwd(), "y", "z"), os.path.abspath("/a/../../b"))
+
+os.mkdir(base)
+attempt(lambda: os.mkdir(base))
+attempt(lambda: os.makedirs(base))
+attempt(lambda: os.mkdir(os.path.join(base, "x", "y")))
+os.makedirs(os.path.join(base, "x", "y"))
+os.makedirs(os.path.join(base, "x", "y"), exist_ok=True)
+name = os.path.join(base, "file")
+with open(name, "w") as file:
+    file.write("text")
+print(os.path.exists(name), os.path.isfile(name), os.path.isdir(name), os.path.getsize(name), os.path.getmtime(name) > 1e9)
+print(os.path.exists(name + "?"), os.path.isfile(base), os.path.isdir(base), sorted(os.listdir(base)))
+attempt(lambda: os.rmdir(os.path.join(base, "x")).strip() if False else os.listdir(name + "?"))
+attempt(lambda: os.remove(name + "?"))
+attempt(lambda: os.path.getsize(name + "?"))
+os.rename(name, name + "2")
+os.replace(name + "2", name)
+os.remove(name)
+os.rmdir(os.path.join(base, "x", "y"))
+os.rmdir(os.path.join(base, "x"))
+print(os.listdir(base))
+os.rmdir(base)
+print(os.path.exists(base))
+print(joined("a", "b"), basename("a/b"), os.path.join is joined)

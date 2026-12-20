@@ -1,0 +1,20 @@
+import app.models
+import app.db.store as store
+import plain.mod
+from app import User, models
+from app.db import store as again
+print(app.models.name(), app.VERSION, store is again, plain.mod.x, User(1, []), models is app.models)
+import task
+async def main():
+    print(await task.run(app.models.name))
+main()
+for bad in ["a", "b"]:
+    try:
+        if bad == "a":
+            import app.nothing
+        else:
+            from app import nothing
+    except ImportError as error:
+        print(error)
+if __name__ == "__main__":
+    print("main")

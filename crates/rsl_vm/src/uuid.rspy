@@ -1,0 +1,175 @@
+"""UUIDs that follow the module of Python, and `uuid7` of RFC 9562.
+
+import uuid
+
+uuid.uuid4()
+uuid.UUID("12345678-1234-5678-1234-567812345678").version
+
+Random values come from the random source of the system.
+"""
+
+import hashlib
+import time
+import _crypto
+
+RESERVED_NCS = "reserved for NCS compatibility"
+RFC_4122 = "specified in RFC 4122"
+RESERVED_MICROSOFT = "reserved for Microsoft compatibility"
+RESERVED_FUTURE = "reserved for future definition"
+
+
+
+# Parameters of `UUID` hide the names `int` and `bytes`, so the conversions live here.
+def _parse(text):
+    return int(text, 16)
+
+
+def _number(data):
+    return int.from_bytes(data)
+
+
+def _raw(items):
+    return bytes(items)
+
+
+class UUID:
+    """A 128-bit identifier. It is kept as a number and never changes."""
+
+    def __init__(self, hex=None, bytes=None, int=None):
+        given = (hex is not None) + (bytes is not None) + (int is not None)
+        if given != 1:
+            raise TypeError("one of the hex, bytes, bytes_le, fields, or int arguments must be given")
+        if hex is not None:
+            text = hex.replace("urn:", "").replace("uuid:", "")
+            text = text.strip("{}").replace("-", "")
+            if len(text) != 32:
+                raise ValueError("badly formed hexadecimal UUID string")
+            number = _parse(text)
+        elif bytes is not None:
+            if len(bytes) != 16:
+                raise ValueError("bytes is not a 16-char string")
+            number = _number(bytes)
+        else:
+            number = int
+        if not 0 <= number < (1 << 128):
+            raise ValueError("int is out of range (need a 128-bit value)")
+        self._int = number
+
+    def __eq__(self, other):
+        return isinstance(other, UUID) and self._int == other._int
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __lt__(self, other):
+        return self._int < _other(self, other, "<")
+
+    def __le__(self, other):
+        return self._int <= _other(self, other, "<=")
+
+    def __gt__(self, other):
+        return self._int > _other(self, other, ">")
+
+    def __ge__(self, other):
+        return self._int >= _other(self, other, ">=")
+
+    def __hash__(self):
+        return hash(self._int)
+
+    def __int__(self):
+        return self._int
+
+    def __str__(self):
+        hex = self.hex
+        return f"{hex[:8]}-{hex[8:12]}-{hex[12:16]}-{hex[16:20]}-{hex[20:]}"
+
+    def __repr__(self):
+        return f"UUID('{self}')"
+
+    @property
+    def int(self):
+        return self._int
+
+    @property
+    def bytes(self):
+        return _raw([(self._int >> (8 * (15 - i))) & 255 for i in range(16)])
+
+    @property
+    def hex(self):
+        return self.bytes.hex()
+
+    @property
+    def urn(self):
+        return "urn:uuid:" + str(self)
+
+    @property
+    def variant(self):
+        if not self._int & (0x8000 << 48):
+            return RESERVED_NCS
+        if not self._int & (0x4000 << 48):
+            return RFC_4122
+        if not self._int & (0x2000 << 48):
+            return RESERVED_MICROSOFT
+        return RESERVED_FUTURE
+
+    @property
+    def version(self):
+        if self.variant == RFC_4122:
+            return (self._int >> 76) & 0xF
+        return None
+
+
+def _other(left, right, operator):
+    if isinstance(right, UUID):
+        return right._int
+    raise TypeError(f"'{operator}' not supported between instances of 'UUID' and '{type(right).__name__}'")
+
+
+def _stamp(digest, version):
+    """Makes a UUID from 16 bytes, with the version and the variant of RFC 4122."""
+    items = list(digest[:16])
+    items[6] = (items[6] & 0x0F) | (version << 4)
+    items[8] = (items[8] & 0x3F) | 0x80
+    return UUID(bytes=_raw(items))
+
+
+def uuid3(namespace, name):
+    return _stamp(hashlib.md5(namespace.bytes + name.encode("utf-8")).digest(), 3)
+
+
+def uuid4():
+    return _stamp(_crypto.token_bytes(16), 4)
+
+
+def uuid5(namespace, name):
+    return _stamp(hashlib.sha1(namespace.bytes + name.encode("utf-8")).digest(), 5)
+
+
+# The last millisecond and the counter that follows it, so that ids of one process grow.
+_last = [0, 0]
+_COUNTER_BITS = 74
+
+
+def uuid7():
+    """Time-ordered UUID of RFC 9562: 48 bits of milliseconds, then 74 random bits."""
+    milliseconds = int(time.time() * 1000)
+    fresh = _number(_crypto.token_bytes(10)) & ((1 << _COUNTER_BITS) - 1)
+    counter = fresh
+    if milliseconds <= _last[0]:
+        milliseconds = _last[0]
+        counter = _last[1] + 1 + (fresh & 0xFFFF)
+        if counter >> _COUNTER_BITS:
+            milliseconds += 1
+            counter = fresh
+    _last[0] = milliseconds
+    _last[1] = counter
+    random_a = counter >> 62
+    random_b = counter & ((1 << 62) - 1)
+    number = (milliseconds << 80) | (0x7 << 76) | (random_a << 64) | (0x2 << 62) | random_b
+    return UUID(int=number)
+
+
+NAMESPACE_DNS = UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+NAMESPACE_URL = UUID("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
+NAMESPACE_OID = UUID("6ba7b812-9dad-11d1-80b4-00c04fd430c8")
+NAMESPACE_X500 = UUID("6ba7b814-9dad-11d1-80b4-00c04fd430c8")

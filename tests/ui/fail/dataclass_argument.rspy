@@ -1,0 +1,10 @@
+from dataclasses import dataclass
+
+
+@dataclass
+class User:
+    name: str
+    age: int = 0
+
+
+User("Ann", age="5")

@@ -1,0 +1,57 @@
+import json
+import task
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Tag:
+    name: str
+
+
+@dataclass
+class Base:
+    id: int
+    tag: Tag | None = None
+
+
+@dataclass
+class Item(Base):
+    price: float = 0.0
+    sizes: tuple[int, int] = (0, 0)
+    codes: dict[int, str] = field(default_factory=dict)
+    parts: list[Item] = field(default_factory=list)
+    total: int = field(init=False, default=0)
+    def __post_init__(self):
+        self.total = len(self.parts)
+        if self.id < 0:
+            raise ValueError("id must be positive")
+
+text = '{"id": 1, "price": 10, "tag": {"name": "x"}, "sizes": [1, 2], "codes": {"7": "a"}, "parts": [{"id": 2, "extra": 1}]}'
+item = json.loads(text, Item)
+print(item)
+print(json.dumps(item))
+print(json.loads(json.dumps(item), Item) == item)
+print(json.loads("[" + text + "]", list[Item])[0].price, list[Item], Item | None, dict[str, list[int | None]])
+print(json.loads("null", Item | None), isinstance(3, int | None), isinstance(None, int | None))
+print(json.loads('[1, 2.5, "a"]', list[int | float | str]), json.loads('[1]', list[float | None]), json.loads("[1,1]", set[int]))
+for bad in ['{}', '{"id": "1"}', '{"id": 1, "parts": [{"id": 1}, {"id": 2, "price": "3"}]}', '{"id": 1, "sizes": [1]}',
+            '{"id": 1, "codes": {"x": "a"}}', '{"id": 1, "codes": {"1": 2}}', '[1]', '{"id": -1}', '{"id": true}', '{"id": 1, "tag": {"name": 5}}', '{']:
+    try:
+        json.loads(bad, Item)
+    except ValueError as error:
+        print(error)
+try:
+    json.loads("1", 5)
+except TypeError as error:
+    print(error)
+class Plain:
+    x: int
+try:
+    json.loads("{}", Plain)
+except TypeError as error:
+    print(error)
+def work(text):
+    return json.dumps(json.loads(text, Item))
+async def main():
+    print(await task.run(work, text))
+main()

@@ -7,7 +7,7 @@ use serde::de::{DeserializeSeed, Deserializer, Error as _, MapAccess, SeqAccess,
 use crate::dict::Dict;
 use crate::error::{Result, type_error, value_error};
 use crate::format::float_repr;
-use crate::value::Value;
+use crate::value::{BuiltinType, Sym, Value};
 
 /// Containers that may be encoded inside each other.
 const MAX_DEPTH: usize = 128;
@@ -43,6 +43,7 @@ fn write(out: &mut String, value: &Value, style: Style, depth: usize) -> Result<
         Value::Float(number) if number.is_finite() => out.push_str(&float_repr(*number)),
         Value::Float(_) => return Err(value_error("cannot encode non-finite float as JSON")),
         Value::Str(text) => write_text(out, text),
+        Value::Moment(moment) if let Some(text) = moment.iso() => write_text(out, &text),
         Value::List(items) => write_items(out, &items.borrow(), style, depth)?,
         Value::Tuple(items) => write_items(out, items, style, depth)?,
         Value::Dict(items) => {
@@ -52,6 +53,9 @@ fn write(out: &mut String, value: &Value, style: Style, depth: usize) -> Result<
                 separate(out, index, style, depth + 1);
                 match key {
                     Value::Str(text) => write_text(out, text),
+                    Value::Moment(moment) if let Some(text) = moment.iso() => {
+                        write_text(out, &text);
+                    }
                     Value::Int(_)
                     | Value::Big(_)
                     | Value::Float(_)
@@ -77,9 +81,32 @@ fn write(out: &mut String, value: &Value, style: Style, depth: usize) -> Result<
             close(out, items.is_empty(), style, depth);
             out.push('}');
         }
+        Value::Instance(instance) if let Some(data) = instance.class.data() => {
+            out.push('{');
+            for (index, field) in data.iter().enumerate() {
+                separate(out, index, style, depth + 1);
+                write_text(out, &field.name);
+                out.push(':');
+                if !matches!(style, Style::Compact) {
+                    out.push(' ');
+                }
+                let Some(value) = instance.field(Sym::new(&field.name)) else {
+                    let name = &field.name;
+                    return Err(value_error(format!("field `{name}` is not set")));
+                };
+                write(out, &value, style, depth + 1)?;
+            }
+            close(out, data.is_empty(), style, depth);
+            out.push('}');
+        }
         other => {
+            let hint = match other.builtin_type() {
+                BuiltinType::Bytes => ", use `decode()` or the module `base64`",
+                BuiltinType::TimeDelta => ", use `total_seconds()`",
+                _ => "",
+            };
             return Err(type_error(format!(
-                "cannot encode `{}` as JSON",
+                "cannot encode `{}` as JSON{hint}",
                 other.type_name()
             )));
         }
@@ -224,6 +251,11 @@ impl<'de> Visitor<'de> for Seed {
         }
         Ok(Value::dict(items))
     }
+}
+
+/// Returns true for an object that JSON can represent, such as a data class.
+pub fn is_object(value: &Value) -> bool {
+    matches!(value, Value::Instance(instance) if instance.class.data().is_some())
 }
 
 #[cfg(test)]

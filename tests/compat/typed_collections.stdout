@@ -1,0 +1,10 @@
+8
+['number 2', 'text A', 'nothing']
+BOB ['x']
+True
+guest ANN
+ccc 3
+default! x? 12 -1
+a 1 b 1 c 1 (1, 'a') (1, 2, 3) {'a': [1], 'b': [7], 'c': [1]} [0, 1, 2]
+[5, 2] {'a': 4, 'b': 2, 'c': 2}
+0 a 1 b 

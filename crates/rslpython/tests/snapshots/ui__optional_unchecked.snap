@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0207] Error: `name` may be `None`, its type is `str | None`; check `is not None` first
+   ╭─[ optional_unchecked.rspy:2:20 ]
+   │
+ 2 │     return "hi " + name
+   │                    ──┬─  
+   │                      ╰─── `name` may be `None`, its type is `str | None`; check `is not None` first
+───╯

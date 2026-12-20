@@ -1,0 +1,44 @@
+import time
+import uuid
+import secrets
+import random
+
+# uuid7 (RFC 9562) is newer than Python 3.12, so this test lives here and not in tests/compat.
+before = int(time.time() * 1000)
+items = [uuid.uuid7() for i in range(2000)]
+after = int(time.time() * 1000)
+
+print(len({item.hex for item in items}))
+print(all(item.version == 7 for item in items))
+print(all(item.variant == uuid.RFC_4122 for item in items))
+print(all(len(str(item)) == 36 and str(item)[14] == "7" and str(item)[19] in "89ab" for item in items))
+print(all(len(item.bytes) == 16 for item in items))
+print(all(items[i] < items[i + 1] for i in range(len(items) - 1)))
+print(sorted(items) == items)
+stamps = [item.int >> 80 for item in items]
+print(before <= stamps[0] and stamps[-1] <= after + 1000, stamps == sorted(stamps))
+print(uuid.UUID(str(items[0])) == items[0], uuid.UUID(bytes=items[1].bytes) == items[1], repr(items[2]) == f"UUID('{items[2]}')")
+
+# Random ids differ, and the version bits are right.
+ids = [uuid.uuid4() for i in range(2000)]
+print(len({item.int for item in ids}), all(item.version == 4 for item in ids), all(item.variant == uuid.RFC_4122 for item in ids))
+print(len({secrets.token_hex(16) for i in range(2000)}), len({secrets.token_urlsafe(16) for i in range(2000)}))
+print(len(secrets.token_bytes(100)), len(secrets.token_hex(100)), len(secrets.token_urlsafe(100)))
+
+# Unseeded generators differ from each other and from the system source.
+first = [random.Random().random() for i in range(100)]
+print(len(set(first)), all(0.0 <= value < 1.0 for value in first))
+a = random.Random()
+b = random.Random()
+print([a.random() for i in range(5)] != [b.random() for i in range(5)])
+print(len({random.getrandbits(64) for i in range(1000)}))
+random.seed()
+print(0.0 <= random.random() < 1.0)
+random.seed(None)
+print(1 <= random.randint(1, 6) <= 6)
+
+# The state is not shared between generators.
+x = random.Random(5)
+y = random.Random(5)
+x.random()
+print(x.random() != y.random())

@@ -1,0 +1,67 @@
+import os
+import task
+import time
+import sys
+
+path = "zz_ui_open_files_" + str(int(time.time() * 1000000)) + ".tmp"
+
+
+def attempt(work):
+    try:
+        print("no error", work())
+    except Exception as err:
+        print(type(err).__name__, err)
+
+
+# Differences from Python: `+` is not supported, so a file is read or written, never both.
+for mode in ["r+", "w+", "a+", "x+", "rb+", "w+b", "+"]:
+    attempt(lambda: open(path, mode))
+
+# The encoding is checked when the file opens, not at the first read.
+attempt(lambda: open(path, "w", errors="no-such-handler"))
+attempt(lambda: open(path, "w", encoding="utf-16"))
+
+# The default encoding is UTF-8, and it is reported as such.
+f = open(path, "w")
+print(str(f).replace(path, "PATH"), f.encoding)
+f.close()
+print(str(open(path, "rb")).replace(path, "PATH"))
+
+# A file object is not an iterator in itself: `iter` makes one, and it reads lazily.
+with open(path, "w") as f:
+    f.write("a\nb\nc\n")
+f = open(path)
+lines = iter(f)
+print(next(lines), end="")
+print(f.readline(), end="")
+print(list(lines))
+f.close()
+
+# Several files, and a file that nobody closes: the end of the program writes it.
+kept = open(path, "w")
+kept.write("not closed")
+print(open(path).read() == "")
+
+# Files stay in their worker.
+attempt(lambda: task.run(lambda f: 1, kept))
+
+
+def count(path):
+    return [len(open(path).read())]
+
+
+print(task.run(count, path))
+
+# The standard streams are file objects too.
+out = sys.stdout
+err = sys.stderr
+source = sys.stdin
+print(out, err, source)
+print(out.name, out.mode, out.closed, out.writable(), out.readable(), source.readable(), source.writable())
+print(out.write("written through stdout\n"), out.write(""), out.flush())
+print("print to stdout object", file=out)
+print("two", "values", sep="+", end="|\n", file=out)
+attempt(lambda: out.read())
+attempt(lambda: source.write("x"))
+
+os.remove(path)

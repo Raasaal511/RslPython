@@ -82,12 +82,13 @@ class App:
         try:
             if req["headers"].get("content-type", "").startswith("application/json"):
                 try:
-                    req["json"] = json.loads(req["body"])
+                    req["json"] = json.loads(req["content"])
                 except ValueError:
                     raise HttpException(400, "body is not valid JSON")
             return handler(req)
         except HttpException as err:
             return {"status": err.status, "body": {"error": str(err)}}
 
-    def run(self, port, host="127.0.0.1", workers=0):
-        http.serve(self.handle, port, host, workers)
+    def run(self, port, host="127.0.0.1", workers=0, grace=10):
+        """Returns after SIGTERM or Ctrl-C, when the started requests are answered."""
+        http.serve(self.handle, port, host, workers, grace)

@@ -1,5 +1,6 @@
 //! Exceptions on their way through the interpreter.
 
+use std::io::ErrorKind;
 use std::sync::Arc;
 
 use rsl_diagnostics::{Diagnostic, ErrorCode, SourceFile, Span};
@@ -34,6 +35,23 @@ pub struct Location {
     pub span: Span,
 }
 
+impl Location {
+    /// Returns true for code of `dataclass`, `logging`, and `testing`. An error there belongs to the caller.
+    pub fn is_generated(&self) -> bool {
+        self.source.name.starts_with("<dataclass ")
+            || matches!(&*self.source.name, "<testing>" | "<logging>")
+    }
+}
+
+/// Path of a caught exception, kept so that raising it again and logging it show the whole way.
+#[derive(Clone, Debug)]
+pub struct Origin {
+    /// Where it was raised.
+    pub location: Location,
+    /// Calls that it left, innermost first. The first one is the place itself.
+    pub trace: Vec<Location>,
+}
+
 /// Exception with its origin and the calls it passed through.
 #[derive(Clone, Debug)]
 pub struct Raise {
@@ -45,7 +63,16 @@ pub struct Raise {
     pub origin: Option<Location>,
     /// Calls that the exception left, innermost first.
     pub trace: Vec<Location>,
+    /// An `except` or `finally` block raises it again, and `trace` has the call already.
+    pub again: bool,
+    /// Facts that explain the error, such as the values of a failed `assert` in a test.
+    pub notes: Vec<String>,
+    /// What a database said about the error. They become fields of the exception.
+    pub details: Vec<(&'static str, String)>,
 }
+
+/// Fields of a `PostgresError`.
+pub const DETAILS: [&str; 6] = ["code", "detail", "hint", "table", "column", "constraint"];
 
 /// Creates a runtime error.
 #[must_use]
@@ -58,6 +85,9 @@ pub fn raise(kind: &'static str, message: impl Into<String>) -> Box<Raise> {
         code: None,
         origin: None,
         trace: Vec::new(),
+        again: false,
+        notes: Vec::new(),
+        details: Vec::new(),
     })
 }
 
@@ -87,6 +117,28 @@ pub fn http_error(message: impl Into<String>) -> Box<Raise> {
     raise("HttpError", message)
 }
 
+/// Creates the subclass of `OSError` that tells why a file operation failed.
+#[must_use]
+pub fn io_error(path: &str, error: &std::io::Error) -> Box<Raise> {
+    let kind = match error.kind() {
+        ErrorKind::NotFound => "FileNotFoundError",
+        ErrorKind::AlreadyExists => "FileExistsError",
+        ErrorKind::PermissionDenied => "PermissionError",
+        ErrorKind::IsADirectory => "IsADirectoryError",
+        ErrorKind::NotADirectory => "NotADirectoryError",
+        _ => "OSError",
+    };
+    let text = error.to_string();
+    let message = error.raw_os_error().map_or_else(
+        || format!("{text}: {path}"),
+        |code| {
+            let text = text.trim_end_matches(&format!(" (os error {code})"));
+            format!("[Errno {code}] {text}: '{path}'")
+        },
+    );
+    raise(kind, message)
+}
+
 impl Raise {
     /// Wraps an exception object.
     #[must_use]
@@ -96,6 +148,9 @@ impl Raise {
             code: None,
             origin: None,
             trace: Vec::new(),
+            again: false,
+            notes: Vec::new(),
+            details: Vec::new(),
         })
     }
 
@@ -124,6 +179,9 @@ impl Raise {
             .as_ref()
             .map_or_else(|| Span::point(0), |origin| origin.span);
         let mut diagnostic = Diagnostic::error(code, message, span);
+        for note in self.notes {
+            diagnostic = diagnostic.with_note(note);
+        }
         // The innermost call is the origin itself.
         let shown = 8;
         for call in self.trace.iter().skip(1).take(shown) {
@@ -142,7 +200,8 @@ impl Raise {
     }
 }
 
-fn line_of(source: &str, span: Span) -> usize {
+/// Line number of a position, counted from 1.
+pub fn line_of(source: &str, span: Span) -> usize {
     let end = span.range().start.min(source.len());
     source.as_bytes()[..end]
         .iter()

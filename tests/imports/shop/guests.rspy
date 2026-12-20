@@ -1,0 +1,4 @@
+class User:
+    def __init__(self, badge, floor):
+        self.badge = badge
+        self.floor = floor

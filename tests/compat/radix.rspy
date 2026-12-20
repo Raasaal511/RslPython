@@ -1,0 +1,24 @@
+import datetime
+
+
+class Money:
+    def __init__(self, value):
+        self.value = value
+
+    def __format__(self, spec):
+        return f"<{self.value}|{spec}>"
+
+    def __repr__(self):
+        return "Money(ё)"
+
+
+for number in [0, 1, -1, 255, -4096, 2**70, True]:
+    print(bin(number), oct(number), hex(number), format(number), format(number, "#x"), format(number, ">12,"))
+print(format(Money(3)), format(Money(3), "eur"), format(1.5, ".3f"), format("a", "^5"), format(None), format([1]))
+print(format(datetime.date(2024, 5, 1), "%d.%m"), format(datetime.date(2024, 5, 1)))
+print(ascii("aё\n😀'"), ascii(["é", Money(1)]), ascii(b"a"))
+for work in [lambda: hex(1.5), lambda: bin("1"), lambda: format(1, 2), lambda: format("a", "d")]:
+    try:
+        print(work())
+    except (TypeError, ValueError) as err:
+        print(type(err).__name__)

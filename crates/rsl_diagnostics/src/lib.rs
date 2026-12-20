@@ -124,6 +124,12 @@ pub enum ErrorCode {
     ReturnMismatch,
     /// Annotated name rebound with another type.
     RebindMismatch,
+    /// Value that may be `None` used without a check.
+    MaybeNone,
+    /// Field or method that the type does not have.
+    UnknownAttribute,
+    /// Missing, extra, or unknown argument.
+    ArgCount,
     /// Undefined name.
     UndefinedName,
     /// Runtime type error.
@@ -163,6 +169,9 @@ impl ErrorCode {
             Self::ArgMismatch => "E0203",
             Self::ReturnMismatch => "E0204",
             Self::RebindMismatch => "E0205",
+            Self::MaybeNone => "E0207",
+            Self::UnknownAttribute => "E0208",
+            Self::ArgCount => "E0209",
             Self::UndefinedName => "E0301",
             Self::TypeError => "E0302",
             Self::DivisionByZero => "E0303",

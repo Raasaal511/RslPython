@@ -1,0 +1,18 @@
+open a
+open b
+close b None
+close a None
+ab
+open 0
+close 0 None
+open 1
+close 1 None
+open hides
+close hides gone
+after
+open outer
+open inner
+close inner kept
+close outer kept
+ValueError kept
+TypeError this call needs `await`, without it nothing happens

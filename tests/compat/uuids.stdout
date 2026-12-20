@@ -1,0 +1,47 @@
+12345678-1234-5678-1234-567812345678 UUID('12345678-1234-5678-1234-567812345678') 12345678-1234-5678-1234-567812345678 12345678123456781234567812345678 24197857161011715162171839636988778104 b'\x124Vx\x124Vx\x124Vx\x124Vx' None reserved for NCS compatibility urn:uuid:12345678-1234-5678-1234-567812345678
+True
+True
+True
+True
+True
+True True 00000000-0000-0000-0000-000000000000 ffffffff-ffff-ffff-ffff-ffffffffffff
+True False False True False True
+True True False True [UUID('12345678-1234-5678-1234-567812345678'), UUID('6ba7b810-9dad-11d1-80b4-00c04fd430c8'), UUID('6ba7b811-9dad-11d1-80b4-00c04fd430c8')]
+6ba7b810-9dad-11d1-80b4-00c04fd430c8 6ba7b811-9dad-11d1-80b4-00c04fd430c8 6ba7b812-9dad-11d1-80b4-00c04fd430c8 6ba7b814-9dad-11d1-80b4-00c04fd430c8
+886313e1-3b8a-5372-9b90-0c9aee199e5d 6fa459ea-ee8a-3ca4-894e-db77e160355e
+20ecd233-a9e7-5067-a96f-fd6600ca3fda 596b79dc-00dd-3991-a72f-d3696c38c64f
+5 specified in RFC 4122
+00000000-0000-0000-0000-000000000000 None reserved for NCS compatibility
+00000000-0000-0000-0000-000000000001 None reserved for NCS compatibility
+00000000-0000-0000-8000-000000000000 0 specified in RFC 4122
+80000000-0000-0000-0000-000000000000 None reserved for NCS compatibility
+ffffffff-ffff-4fff-8fff-ffffffffffff 4 specified in RFC 4122
+00000000-0000-0000-6000-000000000000 None reserved for NCS compatibility
+00000000-0000-0000-c000-000000000000 None reserved for Microsoft compatibility
+00000000-0000-0000-e000-000000000000 None reserved for future definition
+00000000-0000-5000-8000-000000000000 5 specified in RFC 4122
+reserved for NCS compatibility | specified in RFC 4122 | reserved for Microsoft compatibility | reserved for future definition
+True 4 specified in RFC 4122 36 32 16 4 True True True
+1000
+32 5 0 64 6 43 2 14
+True True True
+[0, 1, 2, 3, 4] 0 True True
+a 7 True True False
+[0, 1, 2]
+ValueError badly formed hexadecimal UUID string
+ValueError badly formed hexadecimal UUID string
+ValueError badly formed hexadecimal UUID string
+ValueError invalid literal for int() with base 16: 'zzzzzzzz123456781234567812345678'
+TypeError one of the hex, bytes, bytes_le, fields, or int arguments must be given
+TypeError one of the hex, bytes, bytes_le, fields, or int arguments must be given
+ValueError bytes is not a 16-char string
+ValueError int is out of range (need a 128-bit value)
+ValueError int is out of range (need a 128-bit value)
+TypeError '<' not supported between instances of 'UUID' and 'int'
+TypeError '>=' not supported between instances of 'UUID' and 'str'
+ValueError Upper bound must be positive.
+ValueError Upper bound must be positive.
+IndexError Cannot choose from an empty sequence
+IndexError Cannot choose from an empty sequence
+ValueError negative argument not allowed
+ValueError negative argument not allowed

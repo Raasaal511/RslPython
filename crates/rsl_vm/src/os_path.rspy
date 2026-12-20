@@ -1,0 +1,68 @@
+"""The module `os.path`: names of files and questions about them."""
+
+import _os
+import fs as _fs
+
+sep = _os.sep
+
+
+def join(path, *parts):
+    for part in parts:
+        path = _fs.join(path, part)
+    return path
+
+
+def exists(path):
+    return _fs.exists(path)
+
+
+def isfile(path):
+    return _fs.is_file(path)
+
+
+def isdir(path):
+    return _fs.is_dir(path)
+
+
+def getsize(filename):
+    return _fs.size(filename)
+
+
+def getmtime(filename):
+    return _fs.modified(filename).timestamp()
+
+
+def isabs(s):
+    return _os.is_absolute(s)
+
+
+def split(p):
+    # The name may be empty: "a/" gives ("a", "").
+    cut = len(p)
+    while cut > 0 and p[cut - 1] != "/" and p[cut - 1] != sep:
+        cut -= 1
+    head = p[:cut]
+    bare = head.rstrip("/" + sep)
+    return (bare if bare else head, p[cut:])
+
+
+def basename(p):
+    return split(p)[1]
+
+
+def dirname(p):
+    return split(p)[0]
+
+
+def splitext(p):
+    name = split(p)[1]
+    start = len(name) - len(name.lstrip("."))
+    dot = name.rfind(".")
+    if dot < start:
+        return (p, "")
+    cut = len(p) - len(name) + dot
+    return (p[:cut], p[cut:])
+
+
+def abspath(path):
+    return _os.absolute(path)

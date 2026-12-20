@@ -1,0 +1,133 @@
+import os
+import sys
+
+print(type(sys.argv), len(sys.argv) >= 1, all(isinstance(a, str) for a in sys.argv))
+print(sys.platform in ("darwin", "linux", "win32"), sys.maxsize == 2**63 - 1)
+print(isinstance(sys.version, str))
+
+
+def code_of(*args):
+    try:
+        sys.exit(*args)
+    except SystemExit as e:
+        return e.code
+
+
+print(code_of(), code_of(None), code_of(3), code_of("text"), code_of(2**70), code_of(True))
+print(code_of((1, 2)), code_of(-1), code_of(0))
+
+try:
+    raise SystemExit
+except SystemExit as e:
+    print("bare", e.code, e.args)
+
+try:
+    raise SystemExit(7)
+except SystemExit as e:
+    print("seven", e.code, e.args)
+
+try:
+    raise SystemExit(1, 2)
+except SystemExit as e:
+    print("two", e.code, e.args)
+
+print(issubclass(SystemExit, BaseException), issubclass(SystemExit, Exception))
+
+log = []
+
+
+def work():
+    try:
+        try:
+            sys.exit(4)
+        except Exception:
+            log.append("wrong")
+        finally:
+            log.append("finally")
+    except BaseException as e:
+        log.append(type(e).__name__)
+        return e.code
+    return None
+
+
+print(work(), log)
+
+
+def bare():
+    try:
+        sys.exit(9)
+    except:
+        return "bare except"
+
+
+print(bare())
+
+
+class Guard:
+    def __enter__(self):
+        print("enter")
+        return self
+
+    def __exit__(self, kind, value, trace):
+        print("exit", kind.__name__ if kind else None)
+        return False
+
+
+try:
+    with Guard():
+        sys.exit(2)
+except SystemExit as e:
+    print("caught", e.code)
+
+try:
+    try:
+        raise SystemExit(5)
+    finally:
+        print("cleanup")
+except SystemExit as e:
+    print("again", e.code)
+
+# os.environ
+key = "RSLPY_SYSTEM_TEST"
+print(key in os.environ, os.getenv(key), os.environ.get(key), os.getenv(key, "d"))
+os.environ[key] = "one"
+print(key in os.environ, os.environ[key], os.getenv(key), os.environ.get(key, "x"))
+os.environ[key] = "two"
+print(os.environ[key], len(os.environ) > 0, key in list(os.environ))
+print(key in os.environ.keys(), "two" in os.environ.values(), (key, "two") in os.environ.items())
+print(os.environ.setdefault(key, "three"), os.environ.setdefault(key + "2", "four"))
+print(os.environ.pop(key + "2"), os.environ.pop(key + "2", "gone"), key + "2" in os.environ)
+copy = os.environ.copy()
+print(type(copy).__name__, copy[key])
+copy[key] = "changed"
+print(os.environ[key])
+del os.environ[key]
+print(key in os.environ, os.getenv(key), os.environ.get(key))
+
+try:
+    os.environ[key]
+except KeyError as e:
+    print("KeyError", e)
+
+try:
+    del os.environ[key]
+except KeyError as e:
+    print("KeyError", e)
+
+try:
+    os.environ.pop(key)
+except KeyError as e:
+    print("KeyError", e)
+
+try:
+    os.environ[key] = 1
+except TypeError as e:
+    print("TypeError", e)
+
+try:
+    os.environ[1] = "x"
+except TypeError as e:
+    print("TypeError", e)
+
+print(isinstance(os.getpid(), int), isinstance(os.getcwd(), str), os.cpu_count() >= 1)
+print(os.sep in ("/", "\\"), os.name in ("posix", "nt"), os.linesep in ("\n", "\r\n"))

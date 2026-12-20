@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 pub use rsl_ast::{BinaryOp, ParamKind, UnaryOp};
 use rsl_diagnostics::{SourceFile, Span};
-pub use rsl_types::Type;
+pub use rsl_types::{Moment, Type};
 
 /// Register index inside a frame.
 pub type Reg = u16;
@@ -31,6 +31,8 @@ pub enum Constant {
     Float(f64),
     /// String.
     String(String),
+    /// Bytes.
+    Bytes(Vec<u8>),
 }
 
 /// Bytecode instruction.
@@ -72,6 +74,10 @@ pub enum Op {
     AddAssign(Reg, Reg),
     /// `r0 = r1 op r2` for the other operators.
     Binary(BinaryOp, Reg, Reg, Reg),
+    /// `r0 = r1 op integer` for the other operators.
+    BinaryInt(BinaryOp, Reg, Reg, i16),
+    /// `r0 = r1 op constants[2]`
+    BinaryConst(BinaryOp, Reg, Reg, u16),
     /// `r0 = op r1`
     Unary(UnaryOp, Reg, Reg),
     /// Continue at an absolute instruction.
@@ -132,12 +138,25 @@ pub enum Op {
     GetIter(Reg, Reg),
     /// `r1 = next(r0)` and skip the next jump, unless the iterator is finished.
     ForIter(Reg, Reg),
+    /// `r1 = next(r0)` and take the next jump, or skip it when the iterator is finished.
+    ForNext(Reg, Reg),
     /// Unpack `r0` into `r1...` with an exact count.
     Unpack(Reg, Reg, u16),
+    /// Unpack `r0` into `r1...`: the given number of items, a list of the middle, and the given
+    /// number of last items.
+    UnpackStar(Reg, Reg, u8, u8),
+    /// Add the items of the iterable `r1` to the list or set in `r0`, for `*r1` in a display.
+    Splat(Reg, Reg),
+    /// `r0 = tuple(r1)` for a list.
+    ToTuple(Reg, Reg),
+    /// Add the entries of the mapping `r1` to the dict in `r0`, for `**r1` in a display.
+    MergeDict(Reg, Reg),
     /// `r0 = r0(r0+1, ...)` with an argument count.
     Call(Reg, u16),
     /// `r0 = r0.name(r0+1, ...)` with an argument count.
     CallMethod(Reg, u16, u16),
+    /// `r1 = r2.name(r1+1, ...)` with an argument count first. The receiver is a variable.
+    CallMethodOn(u8, Reg, Reg, u16),
     /// Call with trailing keyword arguments: base, argument count, keyword name list.
     CallKeywords(Reg, u16, u16),
     /// `r0 = r0(*r0+1, **r0+2)`
@@ -154,6 +173,8 @@ pub enum Op {
     Arity(u16),
     /// Store `r2` as member `name` of the class in `r0`.
     SetMember(Reg, u16, Reg),
+    /// Declares a field of class `r0`: name and type. The flag is set in the class body.
+    DeclareField(bool, Reg, u16, u16),
     /// `r0 = super()` for the method receiver in `r1`.
     Super(Reg, Reg),
     /// Protect the following code; the exception lands in the register.
@@ -168,6 +189,9 @@ pub enum Op {
     RaiseNothing,
     /// Raise `AssertionError` with the message in the register.
     RaiseAssert(Reg),
+    /// Raise `AssertionError` with message `r0` and the values that the condition used: a count of
+    /// pairs from `r0+1`, each a source text and its value. The flag marks `==`.
+    AssertValues(bool, Reg, u16),
     /// `r0 = exception r1 matches r2`
     MatchException(Reg, Reg, Reg),
     /// Check a register against `types[1]`.
@@ -180,8 +204,12 @@ pub enum Op {
     Format(bool, Reg, Reg, u16),
     /// Join the text of values starting at `r1` with a count.
     Concat(Reg, Reg, u16),
+    /// `r0 =` the exception being handled, or the place of the caller when the flag is set.
+    Context(Reg, bool),
     /// `r0 = await r1`
     Await(Reg, Reg),
+    /// Fail when the unused result `r0` still has to be awaited.
+    CheckAwaited(Reg),
     /// Print a REPL result unless it is `None`.
     Echo(Reg),
 }
@@ -231,14 +259,37 @@ pub struct Chunk {
     pub captures: Vec<Capture>,
     /// Parameters, which occupy the first registers.
     pub params: Vec<ParamInfo>,
+    /// Declared type of the result.
+    pub returns: Option<Type>,
     /// Registers of parameters and local variables. Temporaries follow them.
     pub locals: u16,
     /// Number of registers in a frame.
     pub registers: u16,
     /// `async def` function.
     pub is_async: bool,
+    /// Code of `except` and `finally` blocks, inner blocks first.
+    pub handled: Vec<Handled>,
     /// Source file, used for error locations.
     pub source: Arc<SourceFile>,
+}
+
+/// Code that runs while an exception is being handled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Handled {
+    /// First instruction.
+    pub start: u32,
+    /// Instruction after the last one.
+    pub end: u32,
+    /// Register of the exception.
+    pub register: Reg,
+}
+
+impl Handled {
+    /// Returns true when the instruction before `next` belongs to this code.
+    #[must_use]
+    pub const fn covers(&self, next: u32) -> bool {
+        self.start < next && next <= self.end
+    }
 }
 
 impl Chunk {
@@ -256,9 +307,11 @@ impl Chunk {
             functions: Vec::new(),
             captures: Vec::new(),
             params: Vec::new(),
+            returns: None,
             locals: 0,
             registers: 0,
             is_async: false,
+            handled: Vec::new(),
             source,
         }
     }
@@ -284,15 +337,19 @@ fn describe(chunk: &Chunk, op: Op) -> String {
     let operands = operands.trim_end_matches(')').replace(',', "");
     let name_at = |index: u16| chunk.names.get(usize::from(index)).cloned();
     let note = match op {
-        Op::LoadConst(_, index) => chunk.constants.get(usize::from(index)).map(constant_text),
+        Op::LoadConst(_, index) | Op::BinaryConst(_, _, _, index) => {
+            chunk.constants.get(usize::from(index)).map(constant_text)
+        }
         Op::LoadGlobal(_, index) | Op::StoreGlobal(_, index) => {
             chunk.names.get(index as usize).cloned()
         }
         Op::GetAttr(_, _, index)
         | Op::SetAttr(_, index, _)
         | Op::SetMember(_, index, _)
+        | Op::DeclareField(_, _, index, _)
         | Op::DelAttr(_, index)
         | Op::CallMethod(_, index, _)
+        | Op::CallMethodOn(_, _, _, index)
         | Op::CheckLocal(_, index)
         | Op::MakeClass(_, index, _)
         | Op::Import(_, index)
@@ -301,10 +358,7 @@ fn describe(chunk: &Chunk, op: Op) -> String {
             .functions
             .get(usize::from(index))
             .map(|function| function.name.clone()),
-        Op::Cast(_, index) => chunk
-            .types
-            .get(usize::from(index))
-            .map(|ty| ty.name().to_string()),
+        Op::Cast(_, index) => chunk.types.get(usize::from(index)).map(ToString::to_string),
         Op::CallKeywords(_, _, index) => chunk
             .keywords
             .get(usize::from(index))
@@ -331,6 +385,7 @@ fn constant_text(constant: &Constant) -> String {
         Constant::BigInt(value) => value.clone(),
         Constant::Float(value) => value.to_string(),
         Constant::String(value) => format!("{value:?}"),
+        Constant::Bytes(value) => format!("b\"{}\"", value.escape_ascii()),
     }
 }
 

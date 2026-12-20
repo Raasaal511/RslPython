@@ -1,0 +1,24 @@
+3 -1 1 5 4
+2 3 0 6 -1 0
+True False False True False
+1 4 1
+b'**ab**' b'  ab ' b'ab' b'abc--' b'--abc' b'ab' b'1x11'
+b'-0042' b'+004' b'00' b'ab' b'007'
+b'Hello world' b'Hello' b'' b'Hello World' b'1St Place' b"It'S"
+b'hELLO wORLD' b'ABC123' b'\xc9T\xe9' b'\xc9t\xe9' b'\xe9'
+b'a       b       c' b'a   b   c' b'ab c\nd  e' b'x' b''
+True True False True False True False
+True False False True False True
+True False False True True False False
+True False False False True True
+[b'a', b'b', b'c', b'd'] [b'a\n', b'b\r\n', b'c\r', b'd'] [b'a'] [] [b'\n', b'\n']
+[b'a', b'b', b'c'] [b'  a  b', b'c'] [b' a', b'b', b'c'] [b'a', b'b', b'', b'c'] [b'a,b', b'', b'c'] []
+[b'a,b,c'] [b'a', b'b', b'c'] [b'a  b'] (b'k=v', b'=', b'w') (b'', b'', b'kv')
+b'**abc**' b'abdf' b'abc' b'xxx'
+b'abc' b'heo'
+612062 61 62 01ff b'\n\xff'
+translation table must be 256 characters long
+center() argument 2 must be a byte string of length 1, not bytes
+empty separator
+subsection not found
+subsection not found

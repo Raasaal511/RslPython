@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0302] Error: `async with` is only allowed inside `async def`
+   ╭─[ async_with_outside.rspy:2:5 ]
+   │
+ 2 │     async with db.transaction() as tx:
+   │     ─────┬────  
+   │          ╰────── `async with` is only allowed inside `async def`
+───╯

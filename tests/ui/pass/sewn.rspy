@@ -1,0 +1,103 @@
+# Contracts of handlers and the description of the API. No server is started.
+from dataclasses import dataclass, field
+from datetime import date, datetime
+import json
+import sewn
+
+@dataclass
+class Node:
+    name: str
+    children: list[Node] = field(default_factory=list)
+    due: date | None = None
+    number: int = field(default=0, init=False)
+
+@dataclass
+class Event:
+    at: datetime
+    place: tuple[float, float]
+    extra: dict[str, int]
+
+class Plain:
+    pass
+
+app = sewn.App(title="A <b> & c")
+
+@app.get("/")
+async def index() -> str:
+    return "hi"
+
+@app.post("/nodes", status=201, tags=["nodes"])
+async def add(body: Node):
+    if body.name == "own":
+        return {"status": 202, "body": "later"}
+    return body
+
+@app.get("/nodes/{id}", summary="One event")
+async def show(id: int, day: date, size: float = 1.5, deep: bool | None = None) -> Event | None:
+    print(repr(id), repr(day), size, deep)
+    return None
+
+@app.put("/nodes/{id}")
+async def raw(req, body: list[int] | None = None) -> int:
+    print(req["params"], body)
+    return len(body or [])
+
+def send(method, path, body=None, kind="application/json", **query):
+    req = {"method": method, "path": path, "query": query, "headers": {}, "content": b""}
+    if body is not None:
+        req["headers"]["content-type"] = kind
+        req["content"] = body.encode()
+    return app.handle(req)
+
+document = json.loads(send("GET", "/openapi.json")["body"])
+print(document["openapi"], document["info"])
+for path, operations in document["paths"].items():
+    for method, operation in operations.items():
+        print(method, path, operation["summary"], list(operation["responses"]))
+        print("   ", json.dumps(operation.get("parameters")))
+        print("   ", json.dumps(operation["responses"].get("200")))
+for name, schema in document["components"]["schemas"].items():
+    print(name, json.dumps(schema))
+print("<title>A &lt;b> &amp; c</title>" in send("GET", "/docs")["body"])
+
+print(send("GET", "/"))
+print(send("POST", "/nodes", '{"name": "a", "children": [{"name": "b"}], "due": "2026-01-02"}'))
+print(send("POST", "/nodes", '{"name": "own"}'))
+print(send("POST", "/nodes", '{"name": "a", "children": [{"name": 1}]}'))
+print(send("POST", "/nodes", "{"))
+print(send("POST", "/nodes", "{}", "text/plain"))
+print(send("POST", "/nodes"))
+print(send("GET", "/nodes/7", day="2026-01-02", deep="true"))
+print(send("GET", "/nodes/7", day="2026-01-02", size="2", deep="yes"))
+print(send("GET", "/nodes/7"))
+print(send("GET", "/nodes/x", day="2026-01-02"))
+print(send("PUT", "/nodes/x", "[1, 2]"))
+print(send("PUT", "/nodes/x"))
+print(send("DELETE", "/nodes/x"))
+print(send("GET", "/nothing"))
+
+closed = sewn.App(docs=False)
+print(closed.handle({"method": "GET", "path": "/docs", "query": {}, "headers": {}, "content": b""}))
+
+async def no_id():
+    pass
+
+async def bad_query(node: Node):
+    pass
+
+async def anything(*args):
+    pass
+
+async def plain() -> Plain:
+    return Plain()
+
+for handler in [no_id, bad_query, anything, 5]:
+    try:
+        app.get("/wrong/{id}")(handler)
+    except (TypeError, AttributeError) as err:
+        print(err)
+app.get("/plain")(plain)
+try:
+    app.openapi()
+except TypeError as err:
+    print(err)

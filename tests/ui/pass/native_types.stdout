@@ -1,0 +1,5 @@
+<Client> None True False
+<class 'Client'> <class 'Response'> <class 'Transaction'> True
+True
+expected `Pool`, found `Client`
+cannot create `Response`

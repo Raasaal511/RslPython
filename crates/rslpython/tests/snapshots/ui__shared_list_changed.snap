@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0306] Error: expected `int`, found `str`
+   ╭─[ shared_list_changed.rspy:5:1 ]
+   │
+ 5 │ last: int = numbers[-1]
+   │ ───────────┬───────────  
+   │            ╰───────────── expected `int`, found `str`
+───╯

@@ -1,0 +1,58 @@
+import uuid
+import secrets
+
+u = uuid.UUID("12345678-1234-5678-1234-567812345678")
+print(u, repr(u), str(u), u.hex, u.int, u.bytes, u.version, u.variant, u.urn)
+print(uuid.UUID("{12345678-1234-5678-1234-567812345678}") == u)
+print(uuid.UUID("urn:uuid:12345678-1234-5678-1234-567812345678") == u)
+print(uuid.UUID("12345678123456781234567812345678") == u)
+print(uuid.UUID("12345678-1234-5678-1234-567812345678".upper()) == u)
+print(uuid.UUID(hex="1234567812345678123456781234567-8") == u)
+print(uuid.UUID(bytes=u.bytes) == u, uuid.UUID(int=u.int) == u, uuid.UUID(int=0), uuid.UUID(int=2**128 - 1))
+print(u == u, u != u, u == uuid.NAMESPACE_DNS, u != uuid.NAMESPACE_DNS, u == "x", u != 5)
+print(u < uuid.NAMESPACE_DNS, u <= u, u > uuid.NAMESPACE_DNS, u >= u, sorted([uuid.NAMESPACE_URL, u, uuid.NAMESPACE_DNS]))
+print(uuid.NAMESPACE_DNS, uuid.NAMESPACE_URL, uuid.NAMESPACE_OID, uuid.NAMESPACE_X500)
+print(uuid.uuid5(uuid.NAMESPACE_DNS, "python.org"), uuid.uuid3(uuid.NAMESPACE_DNS, "python.org"))
+print(uuid.uuid5(uuid.NAMESPACE_URL, "https://example.com/\u00e9"), uuid.uuid3(uuid.NAMESPACE_OID, ""))
+print(uuid.uuid5(uuid.NAMESPACE_X500, "cn=x").version, uuid.uuid3(u, "a").variant)
+for number in [0, 1, 2**63, 2**127, int("FFFFFFFFFFFF4FFF8FFFFFFFFFFFFFFF", 16), int("00000000000000006000000000000000", 16), int("0000000000000000C000000000000000", 16), int("0000000000000000E000000000000000", 16), int("00000000000050008000000000000000", 16)]:
+    value = uuid.UUID(int=number)
+    print(value, value.version, value.variant)
+print(uuid.RESERVED_NCS, "|", uuid.RFC_4122, "|", uuid.RESERVED_MICROSOFT, "|", uuid.RESERVED_FUTURE)
+
+a = uuid.uuid4()
+b = uuid.uuid4()
+print(a != b, a.version, a.variant, len(str(a)), len(a.hex), len(a.bytes), str(a)[14], str(a)[19] in "89ab", uuid.UUID(str(a)) == a, uuid.UUID(a.hex) == a)
+print(len({uuid.uuid4().hex for i in range(1000)}))
+
+print(len(secrets.token_bytes()), len(secrets.token_bytes(5)), len(secrets.token_bytes(0)), len(secrets.token_hex()), len(secrets.token_hex(3)), len(secrets.token_urlsafe()), len(secrets.token_urlsafe(1)), len(secrets.token_urlsafe(10)))
+print(secrets.token_hex(4) != secrets.token_hex(4), all(c in "0123456789abcdef" for c in secrets.token_hex(50)), all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for c in secrets.token_urlsafe(100)))
+print(sorted({secrets.randbelow(5) for i in range(500)}), secrets.randbelow(1), secrets.randbelow(2**100) < 2**100, 0 <= secrets.randbelow(2**64 + 1) <= 2**64)
+print(secrets.choice("a"), secrets.choice([7]), secrets.choice((1, 2, 3)) in (1, 2, 3), secrets.compare_digest("a", "a"), secrets.compare_digest(b"a", b"b"))
+print(sorted({secrets.choice(range(3)) for i in range(200)}))
+
+
+def attempt(function, *args, **kwargs):
+    try:
+        print(function(*args, **kwargs))
+    except Exception as error:
+        print(type(error).__name__, error)
+
+
+attempt(uuid.UUID, "12345678-1234-5678-1234-56781234567")
+attempt(uuid.UUID, "")
+attempt(uuid.UUID, "12345678-1234-5678-1234-5678123456789")
+attempt(uuid.UUID, "zzzzzzzz-1234-5678-1234-567812345678")
+attempt(uuid.UUID)
+attempt(uuid.UUID, hex="12345678123456781234567812345678", int=5)
+attempt(uuid.UUID, bytes=b"short")
+attempt(uuid.UUID, int=-1)
+attempt(uuid.UUID, int=2**128)
+attempt(lambda: u < 5)
+attempt(lambda: u >= "x")
+attempt(secrets.randbelow, 0)
+attempt(secrets.randbelow, -4)
+attempt(secrets.choice, [])
+attempt(secrets.choice, "")
+attempt(secrets.token_bytes, -1)
+attempt(secrets.token_hex, -1)

@@ -1,0 +1,191 @@
+"""Data classes: `__init__`, `__repr__`, and `__eq__` from annotated fields.
+
+from dataclasses import dataclass, field
+
+@dataclass
+class User:
+    name: str
+    tags: list[str] = field(default_factory=list)
+"""
+
+import _dataclasses
+
+
+class _Missing:
+    def __repr__(self):
+        return "MISSING"
+
+
+MISSING = _Missing()
+_FIELDS = "__dataclass_fields__"
+
+
+class Field:
+    def __init__(self, default, default_factory, init, repr, compare):
+        self.name = None
+        self.default = default
+        self.default_factory = default_factory
+        self.init = init
+        self.repr = repr
+        self.compare = compare
+
+    def has_default(self):
+        return self.default is not MISSING or self.default_factory is not MISSING
+
+
+def field(*, default=MISSING, default_factory=MISSING, init=True, repr=True, compare=True):
+    if default is not MISSING and default_factory is not MISSING:
+        raise ValueError("cannot specify both default and default_factory")
+    return Field(default, default_factory, init, repr, compare)
+
+
+def _collect(cls):
+    found = {}
+    for base in reversed(_dataclasses.ancestors(cls)):
+        for name, item in _dataclasses.member(base, _FIELDS, {}).items():
+            found[name] = item
+    for name in _dataclasses.declared(cls):
+        value = _dataclasses.member(cls, name, MISSING)
+        item = value if isinstance(value, Field) else Field(value, MISSING, True, True, True)
+        item.name = name
+        if isinstance(item.default, (list, dict, set)):
+            kind = type(item.default).__name__
+            raise ValueError(
+                f"mutable default <class '{kind}'> for field {name} is not allowed: "
+                "use default_factory"
+            )
+        if item.default is not MISSING:
+            setattr(cls, name, item.default)
+        elif value is item:
+            _dataclasses.remove(cls, name)
+        found[name] = item
+    return found
+
+
+def _init(fields, frozen, post):
+    """Writes the source of `__init__`."""
+    params = ["self"]
+    body = []
+    optional = False
+    for index, item in enumerate(fields):
+        name = item.name
+        value = name
+        if item.default_factory is not MISSING:
+            value = f"_fields[{index}].default_factory()"
+            if item.init:
+                value = f"{value} if {name} is _missing else {name}"
+        if item.init:
+            if item.has_default():
+                optional = True
+                given = item.default_factory is MISSING
+                params.append(f"{name}=_fields[{index}].default" if given else f"{name}=_missing")
+            elif optional:
+                raise TypeError(f"non-default argument '{name}' follows default argument")
+            else:
+                params.append(name)
+        elif item.default_factory is MISSING:
+            continue
+        body.append(f"_set(self, '{name}', {value})" if frozen else f"self.{name} = {value}")
+    if post:
+        body.append("self.__post_init__()")
+    return [f"def __init__({', '.join(params)}):"] + ["    " + line for line in body or ["pass"]]
+
+
+def _values(owner, fields):
+    return "(" + "".join([f"{owner}.{item.name}, " for item in fields]) + ")"
+
+
+def _build(cls, init, repr, eq, order, frozen):
+    if order and not eq:
+        raise ValueError("eq must be true if order is true")
+    found = _collect(cls)
+    setattr(cls, _FIELDS, found)
+    fields = list(found.values())
+    for item in fields:
+        _dataclasses.describe(cls, item.name, item.init, not item.has_default())
+    methods = {}
+    if init:
+        methods["__init__"] = _init(fields, frozen, hasattr(cls, "__post_init__"))
+    if repr:
+        shown = ", ".join([f"{item.name}={{self.{item.name}!r}}" for item in fields if item.repr])
+        methods["__repr__"] = [
+            "def __repr__(self):",
+            f"    return f\"{{type(self).__name__}}({shown})\"",
+        ]
+    compared = [item for item in fields if item.compare]
+    left, right = _values("self", compared), _values("other", compared)
+    if eq:
+        methods["__eq__"] = [
+            "def __eq__(self, other):",
+            f"    return type(self) is type(other) and {left} == {right}",
+        ]
+    if order:
+        for name, sign in [("__lt__", "<"), ("__le__", "<="), ("__gt__", ">"), ("__ge__", ">=")]:
+            methods[name] = [
+                f"def {name}(self, other):",
+                "    if type(self) is not type(other):",
+                f"        _unordered('{sign}', self, other)",
+                f"    return {left} {sign} {right}",
+            ]
+    lines = ["def make(_fields, _missing, _set, _unordered):"]
+    names = [name for name in methods if not _dataclasses.owns(cls, name)]
+    for name in names:
+        lines.extend(["    " + line for line in methods[name]])
+    lines.append(f"    return [{', '.join(names)}]")
+    make = _dataclasses.compile(f"<dataclass {cls.__name__}>", "\n".join(lines) + "\n", "make")
+    for name, method in zip(names, make(fields, MISSING, _dataclasses.store, _unordered)):
+        setattr(cls, name, method)
+    if frozen:
+        _dataclasses.freeze(cls)
+    return cls
+
+
+def _unordered(sign, left, right):
+    names = f"'{type(left).__name__}' and '{type(right).__name__}'"
+    raise TypeError(f"'{sign}' not supported between instances of {names}")
+
+
+def dataclass(cls=None, *, init=True, repr=True, eq=True, order=False, frozen=False):
+    def wrap(cls):
+        return _build(cls, init, repr, eq, order, frozen)
+    return wrap if cls is None else wrap(cls)
+
+
+def is_dataclass(value):
+    return hasattr(value, _FIELDS)
+
+
+def fields(value):
+    if not is_dataclass(value):
+        raise TypeError("must be called with a dataclass type or instance")
+    return tuple(getattr(value, _FIELDS).values())
+
+
+def _plain(value):
+    if is_dataclass(value) and not isinstance(value, type):
+        return {item.name: _plain(getattr(value, item.name)) for item in fields(value)}
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple([_plain(item) for item in value])
+    if isinstance(value, dict):
+        return {_plain(key): _plain(item) for key, item in value.items()}
+    return value
+
+
+def asdict(value):
+    if not is_dataclass(value) or isinstance(value, type):
+        raise TypeError("asdict() should be called on dataclass instances")
+    return _plain(value)
+
+
+def replace(value, **changes):
+    if not is_dataclass(value) or isinstance(value, type):
+        raise TypeError("replace() should be called on dataclass instances")
+    for item in fields(value):
+        if not item.init:
+            if item.name in changes:
+                raise TypeError(f"field {item.name} is declared with init=False")
+        elif item.name not in changes:
+            changes[item.name] = getattr(value, item.name)
+    return type(value)(**changes)

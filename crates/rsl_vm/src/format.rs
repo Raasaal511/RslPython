@@ -1,11 +1,13 @@
 //! Number and string formatting that matches Python.
 
 use std::borrow::Cow;
+use std::fmt::Write as _;
 
 use num_bigint::{BigInt, Sign};
 use num_traits::ToPrimitive;
 
 use crate::error::{Result, value_error};
+use crate::methods::is_printable;
 use crate::number::Number;
 use crate::value::Value;
 
@@ -36,6 +38,29 @@ fn exponent_text(exponent: i32) -> String {
     format!("e{sign}{:02}", exponent.abs())
 }
 
+/// Writes the code of a character as an escape sequence of a string literal.
+fn push_escape(out: &mut String, ch: char) {
+    // Writing to a string cannot fail.
+    let _ = match u32::from(ch) {
+        code @ ..0x100 => write!(out, "\\x{code:02x}"),
+        code @ ..0x1_0000 => write!(out, "\\u{code:04x}"),
+        code => write!(out, "\\U{code:08x}"),
+    };
+}
+
+/// Escapes the non-ASCII characters of a repr, as the builtin `ascii` does.
+pub fn ascii(repr: &str) -> String {
+    let mut out = String::with_capacity(repr.len());
+    for ch in repr.chars() {
+        if ch.is_ascii() {
+            out.push(ch);
+        } else {
+            push_escape(&mut out, ch);
+        }
+    }
+    out
+}
+
 /// String literal with Python quoting.
 pub fn str_repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') {
@@ -55,10 +80,8 @@ pub fn str_repr(text: &str) -> String {
                 out.push('\\');
                 out.push(ch);
             }
-            ch if u32::from(ch) < 0x20 || u32::from(ch) == 0x7f => {
-                out.push_str(&format!("\\x{:02x}", u32::from(ch)));
-            }
-            ch => out.push(ch),
+            ch if is_printable(ch) => out.push(ch),
+            ch => push_escape(&mut out, ch),
         }
     }
     out.push(quote);
@@ -143,12 +166,7 @@ pub fn format_value(value: &Value, text: &str, spec_text: &str) -> Result<String
         return Ok(text.to_string());
     }
     let spec = parse_spec(spec_text)?;
-    let number = match value {
-        // `True` formats as text unless a number format is requested.
-        Value::Bool(_) if matches!(spec.kind, None | Some('s')) => None,
-        value => value.number(),
-    };
-    let Some(number) = number else {
+    let Some(number) = value.number() else {
         if !matches!(spec.kind, None | Some('s')) || spec.align == Some('=') {
             return Err(value_error(format!(
                 "format specifier `{spec_text}` does not fit `{}`",

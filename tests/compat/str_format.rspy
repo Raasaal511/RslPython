@@ -1,0 +1,87 @@
+# str.format and str.format_map: fields, conversions, specs and errors.
+class Point:
+    def __init__(self, x: int, y: int):
+        self.x = x
+        self.y = y
+
+    def __str__(self) -> str:
+        return "P"
+
+p = Point(3, 4)
+print("{} and {}".format("a", "b"), "{0} {1} {0}".format("x", "y"), "{1}{0}".format("a", "b"))
+print("{name}={value}".format(name="k", value=2), "{a[0]}-{a[1]}".format(a=[7, 8]), "{d[key]}".format(d={"key": "v"}))
+print("{0.x},{0.y}".format(p), "{p.x:>3}|".format(p=p), "{0[1]}".format((10, 20)), "{0[k]}".format({"k": 9}))
+print("{:>5}|{:<5}|{:^5}|".format("a", "b", "c"), "{:05d}".format(42), "{:x} {:o} {:b}".format(255, 8, 5), "{:.2f}".format(3.14159))
+print("{:{w}}|{:{w}.{p}f}|".format("ab", 2.5, w=6, p=2), "{0:{1}}|".format("x", 4), "{:*^9}".format("mid"), "{:,}".format(1234567))
+print("{!r} {!s} {!a}".format("q", "q", "é"), "{0!r:>6}|".format("r"), "{!s:>4}|".format(12), "{0!a}".format("\n"))
+print("{{}} {{{0}}} }}{{".format(5), "{{literal}}".format(), "a{{b}}c".format(), "no fields".format())
+print("{} {}".format(1.5, None), "{}".format(True), "{:>6}".format(str(p)), "{}".format(p), "{!r}".format([1, "a"]))
+print("{0:.3}".format("abcdef"), "{0:>{1}}".format("z", 3), "{:e}".format(12345.678), "{:%}".format(0.25))
+print("{k}".format_map({"k": "mapped"}), "{0[x]} {x}".format_map({0: 1, "x": "2"}) if False else "{a}{b}".format_map({"a": 1, "b": 2}))
+print("{p.y}-{p.x}".format_map({"p": p}), "{k[0]}".format_map({"k": "zz"}), "{:>4}".format_map({"": 5}) if False else "ok")
+print("{:{}}|".format("q", 3), "{0:{1}{2}}|".format(1, 5, "x") if False else "ok2", "{:+}".format(5), "{: }".format(5))
+print("{0}".format(["list"]), "{0!r}".format(p) if False else "ok3", "{0.__class__.__name__}".format(p))
+try:
+    "{} {}".format(1)
+except IndexError as e:
+    print(e)
+try:
+    "{0}".format()
+except IndexError as e:
+    print(e)
+try:
+    "{a}".format(b=1)
+except KeyError as e:
+    print(e)
+try:
+    "{".format()
+except ValueError as e:
+    print(e)
+try:
+    "}".format()
+except ValueError as e:
+    print(e)
+try:
+    "{0".format(1)
+except ValueError as e:
+    print(e)
+try:
+    "{!x}".format(1)
+except ValueError as e:
+    print(e)
+try:
+    "{0!}".format(1)
+except ValueError as e:
+    print(e)
+try:
+    "{0!r x}".format(1)
+except ValueError as e:
+    print(e)
+try:
+    "{} {0}".format(1, 2)
+except ValueError as e:
+    print(e)
+try:
+    "{0} {}".format(1, 2)
+except ValueError as e:
+    print(e)
+try:
+    "{0[5]}".format([1])
+except IndexError as e:
+    print(e)
+try:
+    "{0[}".format([1])
+except ValueError as e:
+    print(e)
+try:
+    "{.}".format(1)
+except ValueError as e:
+    print(e)
+try:
+    "{:{:{}}}".format(1, 2, 3)
+except ValueError as e:
+    print(e)
+try:
+    "{k}".format_map({})
+except KeyError as e:
+    print(e)

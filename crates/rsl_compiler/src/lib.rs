@@ -7,7 +7,7 @@ use rsl_ast::{
     Arg, BinaryOp, ClassDef, Clause, ComprehensionKind, ExceptHandler, Expr, ExprKind, FormatPart,
     FunctionDef, LogicalOp, Module, Param, ParamKind, Stmt, StmtKind, UnaryOp,
 };
-use rsl_bytecode::{Capture, Chunk, Constant, NO_NAME, Op, ParamInfo, Reg};
+use rsl_bytecode::{Capture, Chunk, Constant, Handled, NO_NAME, Op, ParamInfo, Reg};
 use rsl_diagnostics::{Diagnostic, DiagnosticBag, ErrorCode, SourceFile, Span};
 use rsl_parser::parse;
 use rsl_types::{Type, TypeEnv, TypedModule, check_module_in, declared_types, import_binding};
@@ -28,6 +28,10 @@ pub enum Mode {
     Script,
     /// Every name is global and expression results are printed.
     Interactive,
+    /// Every name is global at once, because modules may import each other while they run.
+    Module,
+    /// Like `Module`, and a failed `assert` reports the values that it used.
+    Test,
 }
 
 /// Compiler output.
@@ -106,10 +110,14 @@ struct Overlay {
 /// Work that leaving a region early must do.
 #[derive(Clone)]
 enum Block<'a> {
-    Loop { start: usize, breaks: Vec<usize> },
+    Loop {
+        start: usize,
+        breaks: Vec<usize>,
+    },
     Handler,
     Finally(&'a [Stmt]),
-    With(Reg),
+    /// Context manager, and whether it is `async with`.
+    With(Reg, bool),
 }
 
 struct Scope<'a> {
@@ -213,6 +221,17 @@ impl Scope<'_> {
         self.chunk.code.len()
     }
 
+    /// Records that the code since `start` handles the exception in a register.
+    fn mark_handled(&mut self, start: usize, register: Reg) {
+        let index = |index: usize| u32::try_from(index).unwrap_or(u32::MAX);
+        let (start, end) = (index(start), index(self.here()));
+        self.chunk.handled.push(Handled {
+            start,
+            end,
+            register,
+        });
+    }
+
     /// Points the jumps at the next instruction.
     fn patch(&mut self, jumps: &[usize]) {
         let here = self.here();
@@ -275,6 +294,7 @@ impl<'a> Compiler<'a> {
                 kept.push((name, reg));
             }
         }
+        scope.chunk.locals = scope.next;
         self.scopes.push(scope);
         self.body(&module.body)?;
         let end = Span::point(module.span.end);
@@ -429,14 +449,18 @@ impl<'a> Compiler<'a> {
     }
 
     fn cast(&mut self, reg: Reg, ty: &Type, span: Span) {
+        let index = self.type_index(ty);
+        self.emit(Op::Cast(reg, index), span);
+    }
+
+    fn type_index(&mut self, ty: &Type) -> u16 {
         let scope = self.scope();
         let position = scope.chunk.types.iter().position(|known| known == ty);
         let index = position.unwrap_or_else(|| {
             scope.chunk.types.push(ty.clone());
             scope.chunk.types.len() - 1
         });
-        let index = scope.index(index);
-        scope.emit(Op::Cast(reg, index), span);
+        scope.index(index)
     }
 
     // Statements -------------------------------------------------------------------------------
@@ -489,6 +513,9 @@ impl<'a> Compiler<'a> {
                 if echo {
                     self.emit(Op::Echo(reg), span);
                 }
+                if matches!(expr.kind, ExprKind::Call { .. }) && self.scope().chunk.is_async {
+                    self.emit(Op::CheckAwaited(reg), span);
+                }
             }
             StmtKind::Assign { name, value, .. } | StmtKind::Const { name, value, .. } => {
                 self.assign(name, value, span)?;
@@ -501,6 +528,7 @@ impl<'a> Compiler<'a> {
                 target,
                 name,
                 value,
+                ..
             } => {
                 let target = self.expr(target)?;
                 let value = self.expr(value)?;
@@ -512,9 +540,12 @@ impl<'a> Compiler<'a> {
                 index,
                 value,
             } => {
+                let (index_span, value_span) = (index.span, value.span);
                 let target = self.expr(target)?;
                 let index = self.expr(index)?;
+                self.check_element(index_span, index);
                 let value = self.expr(value)?;
+                self.check_element(value_span, value);
                 self.emit(Op::SetIndex(target, index, value), span);
             }
             StmtKind::Delete(targets) => {
@@ -534,6 +565,9 @@ impl<'a> Compiler<'a> {
                     }
                 }
             }
+            StmtKind::Assert { condition, message } if self.mode == Mode::Test => {
+                self.assert_shown(condition, message.as_ref(), span)?;
+            }
             StmtKind::Assert { condition, message } => {
                 let passed = self.jump_if(condition, true)?;
                 let reg = self.alloc();
@@ -545,7 +579,7 @@ impl<'a> Compiler<'a> {
                 self.emit(Op::RaiseAssert(reg), span);
                 self.scope().patch(&passed);
             }
-            StmtKind::Global(_) | StmtKind::Pass => {}
+            StmtKind::Global(_) | StmtKind::Pass | StmtKind::Declare { .. } => {}
             StmtKind::Nonlocal(names) => {
                 for name in names {
                     if !matches!(self.resolve(name), Place::Free(_)) {
@@ -574,21 +608,35 @@ impl<'a> Compiler<'a> {
                 elifs,
                 else_body,
             } => self.if_stmt(condition, then_body, elifs, else_body, span)?,
-            StmtKind::While { condition, body } => {
+            StmtKind::While {
+                condition,
+                body,
+                else_body,
+            } => {
                 let start = self.scope().here();
                 let exit = self.jump_if(condition, false)?;
+                let head = self.scope().assigned.clone();
                 self.loop_body(start, body, span)?;
                 self.scope().patch(&exit);
-                self.end_loop();
+                self.end_loop(else_body, head)?;
             }
-            StmtKind::For { target, iter, body } => self.for_stmt(target, iter, body, span)?,
+            StmtKind::For {
+                target,
+                iter,
+                body,
+                else_body,
+            } => self.for_stmt(target, iter, body, else_body, span)?,
             StmtKind::Try {
                 body,
                 handlers,
                 else_body,
                 finally_body,
             } => self.try_stmt(body, handlers, else_body, finally_body, span)?,
-            StmtKind::With { items, body } => self.with_stmt(items, body, span)?,
+            StmtKind::With {
+                items,
+                body,
+                is_async,
+            } => self.with_stmt(items, body, *is_async, span)?,
             StmtKind::Raise(value) => {
                 if let Some(value) = value {
                     let reg = self.expr(value)?;
@@ -603,7 +651,12 @@ impl<'a> Compiler<'a> {
                 let reg = self.alloc();
                 let index = self.scope().name(module);
                 self.emit(Op::Import(reg, index), span);
-                self.store_name(import_binding(module, alias.as_deref()), reg, None, span);
+                let bound = import_binding(module, alias.as_deref());
+                if alias.is_none() && bound != module {
+                    let index = self.scope().name(bound);
+                    self.emit(Op::Import(reg, index), span);
+                }
+                self.store_name(bound, reg, None, span);
             }
             StmtKind::ImportFrom { module, names } => {
                 let module = self.scope().name(module);
@@ -615,6 +668,73 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Compiles an `assert` of a test, which keeps the operands to show them.
+    fn assert_shown(
+        &mut self,
+        condition: &'a Expr,
+        message: Option<&'a Expr>,
+        span: Span,
+    ) -> Result<()> {
+        let mark = self.scope().next;
+        let mut shown: Vec<(&'a Expr, Reg)> = Vec::new();
+        let mut equality = false;
+        let passed = match &condition.kind {
+            ExprKind::Logical {
+                left,
+                op: LogicalOp::And,
+                right,
+            } => {
+                self.assert_shown(left, message, span)?;
+                return self.assert_shown(right, message, span);
+            }
+            ExprKind::Binary { left, op, right } if op.is_comparison() => {
+                equality = *op == BinaryOp::Eq;
+                let first = self.expr(left)?;
+                shown.push((left, first));
+                let second = self.expr(right)?;
+                shown.push((right, second));
+                let result = self.alloc();
+                self.emit(Op::Binary(*op, result, first, second), condition.span);
+                self.emit(Op::JumpIfTrue(result, 0), condition.span)
+            }
+            ExprKind::Unary {
+                op: UnaryOp::Not,
+                expr,
+            } => {
+                let value = self.expr(expr)?;
+                shown.push((expr, value));
+                self.emit(Op::JumpIfFalse(value, 0), condition.span)
+            }
+            _ => {
+                let value = self.expr(condition)?;
+                shown.push((condition, value));
+                self.emit(Op::JumpIfTrue(value, 0), condition.span)
+            }
+        };
+        let start = self.alloc();
+        if let Some(message) = message {
+            self.expr_to(message, start)?;
+        } else {
+            self.load_constant(start, Constant::String(String::new()), span);
+        }
+        let count = self.scope().index(shown.len());
+        for (expr, value) in shown {
+            // A literal explains itself, so it has no text.
+            let text = if is_literal(expr) {
+                ""
+            } else {
+                &self.source.source[expr.span.range()]
+            };
+            let (name, copy) = (self.alloc(), self.alloc());
+            self.load_constant(name, Constant::String(text.to_string()), span);
+            self.emit(Op::Move(copy, value), span);
+        }
+        self.emit(Op::AssertValues(equality, start, count), span);
+        self.scope().patch(&[passed]);
+        self.scope().next = mark;
         Ok(())
     }
 
@@ -641,6 +761,7 @@ impl<'a> Compiler<'a> {
             && let ExprKind::Tuple(names) = &target.kind
             && let ExprKind::Tuple(values) = &value.kind
             && names.len() == values.len()
+            && !names.iter().chain(values).any(is_starred)
         {
             let mut regs = Vec::new();
             for value in values {
@@ -686,9 +807,24 @@ impl<'a> Compiler<'a> {
                 for _ in 1..items.len() {
                     self.alloc();
                 }
-                let count = self.scope().index(items.len());
-                self.emit(Op::Unpack(src, start, count), span);
+                if let Some(at) = items.iter().position(is_starred) {
+                    let (before, after) = (u8::try_from(at), u8::try_from(items.len() - 1 - at));
+                    let (Ok(before), Ok(after)) = (before, after) else {
+                        return Err(error(
+                            "too many expressions in star-unpacking assignment",
+                            target.span,
+                        ));
+                    };
+                    self.emit(Op::UnpackStar(src, start, before, after), span);
+                } else {
+                    let count = self.scope().index(items.len());
+                    self.emit(Op::Unpack(src, start, count), span);
+                }
                 for (offset, item) in (start..).zip(items) {
+                    let item = match &item.kind {
+                        ExprKind::Starred(inner) => inner,
+                        _ => item,
+                    };
                     self.assign_target(item, offset, None, span)?;
                 }
             }
@@ -732,12 +868,17 @@ impl<'a> Compiler<'a> {
                 self.aug_op(op, reg, value, span)?;
                 self.emit(Op::SetAttr(target, name, reg), span);
             }
-            ExprKind::Index { target, index } => {
-                let target = self.expr(target)?;
+            ExprKind::Index {
+                target: collection,
+                index,
+            } => {
+                let element = target.span;
+                let target = self.expr(collection)?;
                 let index = self.expr(index)?;
                 let reg = self.alloc();
                 self.emit(Op::Index(reg, target, index), span);
                 self.aug_op(op, reg, value, span)?;
+                self.check_element(element, reg);
                 self.emit(Op::SetIndex(target, index, reg), span);
             }
             _ => return Err(error("invalid assignment target", target.span)),
@@ -814,7 +955,9 @@ impl<'a> Compiler<'a> {
                     self.body(body)?;
                     self.scope().assigned = assigned;
                 }
-                Some(Block::With(manager)) => self.call_exit(manager, None, span),
+                Some(Block::With(manager, is_async)) => {
+                    self.call_exit(manager, None, is_async, span);
+                }
                 Some(Block::Loop { .. }) | None => {}
             }
         }
@@ -891,15 +1034,36 @@ impl<'a> Compiler<'a> {
             breaks: Vec::new(),
         });
         self.branch(body)?;
-        let back = self.emit(Op::Jump(0), span);
-        self.scope().patch_to(&[back], start);
+        self.repeat(start, span);
         Ok(())
     }
 
-    fn end_loop(&mut self) {
-        if let Some(Block::Loop { breaks, .. }) = self.scope().blocks.pop() {
-            self.scope().patch(&breaks);
-        }
+    /// Continues a loop whose condition or iteration step is at `start`.
+    fn repeat(&mut self, start: usize, span: Span) {
+        let target = if let Op::ForIter(iterator, item) = self.scope().chunk.code[start] {
+            // Take the next item here, then enter the body behind the first step and its exit.
+            self.emit(Op::ForNext(iterator, item), span);
+            start + 2
+        } else {
+            start
+        };
+        let back = self.emit(Op::Jump(0), span);
+        self.scope().patch_to(&[back], target);
+    }
+
+    /// Closes a loop whose exit jumps to here. `known` is what is set where the loop is left.
+    ///
+    /// The `else` block runs behind the exit, and `break` jumps over it.
+    fn end_loop(&mut self, else_body: &'a [Stmt], known: HashSet<String>) -> Result<()> {
+        let Some(Block::Loop { breaks, .. }) = self.scope().blocks.pop() else {
+            return Ok(());
+        };
+        self.scope().assigned.clone_from(&known);
+        self.body(else_body)?;
+        self.scope().patch(&breaks);
+        // `break` skips the `else` block, so only what is known at the exit is certain.
+        self.scope().assigned = known;
+        Ok(())
     }
 
     fn for_stmt(
@@ -907,6 +1071,7 @@ impl<'a> Compiler<'a> {
         target: &'a Expr,
         iter: &'a Expr,
         body: &'a [Stmt],
+        else_body: &'a [Stmt],
         span: Span,
     ) -> Result<()> {
         let iterator = self.alloc();
@@ -917,9 +1082,7 @@ impl<'a> Compiler<'a> {
         let exit = self.next_item(iterator, target, span)?;
         self.loop_body(start, body, span)?;
         self.scope().patch(&[exit]);
-        self.scope().assigned = before;
-        self.end_loop();
-        Ok(())
+        self.end_loop(else_body, before)
     }
 
     /// Emits one iteration step and returns the jump taken when the iterator is finished.
@@ -971,10 +1134,12 @@ impl<'a> Compiler<'a> {
             let end = self.emit(Op::Jump(0), span);
             let done = std::mem::replace(&mut self.scope().assigned, raised);
             self.scope().patch(&[handler]);
+            let start = self.scope().here();
             self.scope().handled.push(exception);
             self.body(finally_body)?;
             self.scope().handled.pop();
             self.emit(Op::Reraise(exception), span);
+            self.scope().mark_handled(start, exception);
             self.scope().assigned = done;
             end
         };
@@ -1006,6 +1171,7 @@ impl<'a> Compiler<'a> {
         let mut ends = vec![self.emit(Op::Jump(0), span)];
         self.scope().assigned = before;
         self.scope().patch(&[handler]);
+        let start = self.scope().here();
         self.scope().handled.push(exception);
         let mut catches_all = false;
         for handler in handlers {
@@ -1040,6 +1206,7 @@ impl<'a> Compiler<'a> {
             self.emit(Op::Reraise(exception), span);
         }
         self.scope().handled.pop();
+        self.scope().mark_handled(start, exception);
         self.scope().patch(&ends);
         self.merge(outcomes);
         Ok(())
@@ -1049,6 +1216,7 @@ impl<'a> Compiler<'a> {
         &mut self,
         items: &'a [(Expr, Option<Expr>)],
         body: &'a [Stmt],
+        is_async: bool,
         span: Span,
     ) -> Result<()> {
         let Some(((manager, target), rest)) = items.split_first() else {
@@ -1058,26 +1226,32 @@ impl<'a> Compiler<'a> {
         self.expr_to(manager, reg)?;
         let entered = self.alloc();
         self.emit(Op::Move(entered, reg), span);
-        let enter = self.scope().name("__enter__");
+        let enter = if is_async { "__aenter__" } else { "__enter__" };
+        let enter = self.scope().name(enter);
         self.emit(Op::CallMethod(entered, enter, 0), manager.span);
+        if is_async {
+            self.emit(Op::Await(entered, entered), manager.span);
+        }
         let exception = self.alloc();
         let handler = self.emit(Op::PushHandler(exception, 0), span);
-        self.scope().blocks.push(Block::With(reg));
+        self.scope().blocks.push(Block::With(reg, is_async));
         self.scope().blocks.push(Block::Handler);
         let before = self.scope().assigned.clone();
         if let Some(target) = target {
             self.assign_target(target, entered, None, span)?;
         }
-        self.with_stmt(rest, body, span)?;
+        self.with_stmt(rest, body, is_async, span)?;
         self.scope().assigned = before;
         self.scope().blocks.pop();
         self.scope().blocks.pop();
         self.emit(Op::PopHandler, span);
-        self.call_exit(reg, None, span);
+        self.call_exit(reg, None, is_async, span);
         let end = self.emit(Op::Jump(0), span);
         self.scope().patch(&[handler]);
         let mark = self.scope().next;
-        self.call_exit(reg, Some(exception), span);
+        let start = self.scope().here();
+        self.call_exit(reg, Some(exception), is_async, span);
+        self.scope().mark_handled(start, exception);
         // `call_exit` leaves its result in the first free register.
         let suppressed = self.emit(Op::JumpIfTrue(mark, 0), span);
         self.emit(Op::Reraise(exception), span);
@@ -1085,8 +1259,8 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    /// Calls `manager.__exit__`; the result lands in the first free register.
-    fn call_exit(&mut self, manager: Reg, exception: Option<Reg>, span: Span) {
+    /// Calls `__exit__` or `__aexit__` of the manager; the result lands in the first free register.
+    fn call_exit(&mut self, manager: Reg, exception: Option<Reg>, is_async: bool, span: Span) {
         let mark = self.scope().next;
         let base = self.alloc();
         self.emit(Op::Move(base, manager), span);
@@ -1103,8 +1277,12 @@ impl<'a> Compiler<'a> {
                 _ => self.load_constant(arg, Constant::None, span),
             }
         }
-        let exit = self.scope().name("__exit__");
+        let exit = if is_async { "__aexit__" } else { "__exit__" };
+        let exit = self.scope().name(exit);
         self.emit(Op::CallMethod(base, exit, 3), span);
+        if is_async {
+            self.emit(Op::Await(base, base), span);
+        }
         self.scope().next = mark;
     }
 
@@ -1118,11 +1296,11 @@ impl<'a> Compiler<'a> {
             self.expr_to(decorator, reg)?;
             decorators.push((reg, decorator.span));
         }
-        let return_type = function
+        let returns = function
             .return_type
             .as_ref()
-            .and_then(|ty| self.typed.env.resolve(&ty.name))
-            .unwrap_or(Type::Any);
+            .and_then(|ty| self.typed.env.resolve(ty));
+        let return_type = returns.clone().unwrap_or(Type::Any);
         let mut scope = Scope::new(&function.name, self.source, false);
         let found = bindings(&function.body);
         scope.globals = found.globals;
@@ -1130,8 +1308,9 @@ impl<'a> Compiler<'a> {
         scope.captured = captured(&function.body);
         scope.return_type = return_type.clone();
         scope.chunk.is_async = function.is_async;
+        scope.chunk.returns = returns;
         for (name, annotation) in declared_types(&function.body) {
-            if let Some(ty) = self.typed.env.resolve(&annotation.name) {
+            if let Some(ty) = self.typed.env.resolve(&annotation) {
                 scope.declared.insert(name, ty);
             }
         }
@@ -1192,7 +1371,7 @@ impl<'a> Compiler<'a> {
             let ty = param
                 .annotation
                 .as_ref()
-                .and_then(|ty| self.typed.env.resolve(&ty.name))
+                .and_then(|ty| self.typed.env.resolve(ty))
                 .unwrap_or(Type::Any);
             if !ty.is_any() && matches!(param.kind, ParamKind::Normal | ParamKind::KeywordOnly) {
                 scope.declared.insert(param.name.clone(), ty.clone());
@@ -1265,9 +1444,16 @@ impl<'a> Compiler<'a> {
             names: HashMap::new(),
             is_class: true,
         });
+        for (name, annotation, in_body) in rsl_types::class_fields(class) {
+            if let Some(ty) = self.typed.env.resolve(annotation) {
+                let index = self.type_index(&ty);
+                let name = self.scope().name(name);
+                self.emit(Op::DeclareField(in_body, reg, name, index), annotation.span);
+            }
+        }
         for stmt in &class.body {
             let (name, value) = match &stmt.kind {
-                StmtKind::Pass => continue,
+                StmtKind::Pass | StmtKind::Declare { .. } => continue,
                 StmtKind::Expr(expr) if matches!(expr.kind, ExprKind::String(_)) => continue,
                 StmtKind::Function(function) => (&function.name, self.function(function)?),
                 StmtKind::Class(inner) => (&inner.name, self.class(inner)?),
@@ -1285,8 +1471,10 @@ impl<'a> Compiler<'a> {
                     self.expr_to(value, reg)?;
                     if let Some(ty) = annotation
                         .as_ref()
-                        .and_then(|ty| self.typed.env.resolve(&ty.name))
+                        .and_then(|ty| self.typed.env.resolve(ty))
                         && self.typed.needs_cast(&ty, value.span)
+                        // `dataclass` checks defaults itself, after it has replaced `field()`.
+                        && class.decorators.is_empty()
                     {
                         self.cast(reg, &ty, stmt.span);
                     }
@@ -1453,13 +1641,37 @@ impl<'a> Compiler<'a> {
             ExprKind::String(value) => {
                 self.load_constant(dst, Constant::String(value.clone()), span);
             }
+            ExprKind::Bytes(value) => {
+                self.load_constant(dst, Constant::Bytes(value.clone()), span);
+            }
             ExprKind::Bool(value) => self.load_constant(dst, Constant::Bool(*value), span),
             ExprKind::None => self.load_constant(dst, Constant::None, span),
+            ExprKind::Name(name)
+                if &*self.source.name == "<logging>"
+                    && matches!(&**name, "__exception__" | "__caller__") =>
+            {
+                self.emit(Op::Context(dst, name == "__caller__"), span);
+            }
             ExprKind::Name(name) => self.load_name(name, dst, span),
+            ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Set(items)
+                if items.iter().any(is_starred) =>
+            {
+                self.spread_display(expr, items, dst)?;
+            }
             ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Set(items) => {
                 self.sequence(expr, items, dst)?;
             }
+            ExprKind::Dict(pairs)
+                if pairs
+                    .iter()
+                    .any(|(key, _)| matches!(key.kind, ExprKind::DictSpread)) =>
+            {
+                self.spread_dict(pairs, dst, span)?;
+            }
             ExprKind::Dict(pairs) => self.dict(pairs, dst, span)?,
+            ExprKind::Starred(_) | ExprKind::DictSpread => {
+                return Err(error("can't use starred expression here", span));
+            }
             ExprKind::Slice { lower, upper, step } => {
                 let start = self.scope().next;
                 for bound in [lower, upper, step] {
@@ -1547,7 +1759,9 @@ impl<'a> Compiler<'a> {
             }
             ExprKind::Call { callee, args } => {
                 // A call leaves its result in its first register, so reuse `dst` when it is last.
-                let base = if dst + 1 == self.scope().next {
+                // A variable is not reused, because the arguments may still read it.
+                let scope = self.scope();
+                let base = if dst >= scope.chunk.locals && dst + 1 == scope.next {
                     dst
                 } else {
                     self.alloc()
@@ -1593,8 +1807,19 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::SubInt(dst, left, value), span);
                     return Ok(());
                 }
+                op if is_arithmetic(op) => {
+                    self.emit(Op::BinaryInt(op, dst, left, value), span);
+                    return Ok(());
+                }
                 _ => {}
             }
+        }
+        if let ExprKind::Float(value) = right.kind
+            && is_arithmetic(op)
+        {
+            let index = self.scope().constant(Constant::Float(value));
+            self.emit(Op::BinaryConst(op, dst, left, index), span);
+            return Ok(());
         }
         let right = self.expr(right)?;
         let op = match op {
@@ -1635,6 +1860,58 @@ impl<'a> Compiler<'a> {
             self.emit(Op::Append(dst, reg), span);
             self.scope().next = start;
         }
+        Ok(())
+    }
+
+    /// Builds a list, tuple, or set with `*items` parts. The result is written last.
+    fn spread_display(&mut self, expr: &'a Expr, items: &'a [Expr], dst: Reg) -> Result<()> {
+        let span = expr.span;
+        let mark = self.scope().next;
+        let built = self.alloc();
+        let make = match expr.kind {
+            ExprKind::Set(_) => Op::MakeSet(built, 0, 0),
+            _ => Op::MakeList(built, 0, 0),
+        };
+        self.emit(make, span);
+        for item in items {
+            let item_mark = self.scope().next;
+            if let ExprKind::Starred(inner) = &item.kind {
+                let reg = self.expr(inner)?;
+                self.emit(Op::Splat(built, reg), item.span);
+            } else {
+                let reg = self.expr(item)?;
+                self.emit(Op::Append(built, reg), item.span);
+            }
+            self.scope().next = item_mark;
+        }
+        if matches!(expr.kind, ExprKind::Tuple(_)) {
+            self.emit(Op::ToTuple(dst, built), span);
+        } else {
+            self.emit(Op::Move(dst, built), span);
+        }
+        self.scope().next = mark;
+        Ok(())
+    }
+
+    /// Builds a dict with `**mapping` parts. Later entries replace earlier ones.
+    fn spread_dict(&mut self, pairs: &'a [(Expr, Expr)], dst: Reg, span: Span) -> Result<()> {
+        let mark = self.scope().next;
+        let built = self.alloc();
+        self.emit(Op::MakeDict(built, 0, 0), span);
+        for (key, value) in pairs {
+            let pair_mark = self.scope().next;
+            if matches!(key.kind, ExprKind::DictSpread) {
+                let reg = self.expr(value)?;
+                self.emit(Op::MergeDict(built, reg), value.span);
+            } else {
+                let key = self.expr(key)?;
+                let value = self.expr(value)?;
+                self.emit(Op::DictSet(built, key, value), span);
+            }
+            self.scope().next = pair_mark;
+        }
+        self.emit(Op::Move(dst, built), span);
+        self.scope().next = mark;
         Ok(())
     }
 
@@ -1762,9 +2039,8 @@ impl<'a> Compiler<'a> {
             skips.extend(self.jump_if(filter, false)?);
         }
         self.clauses(rest, body)?;
-        self.scope().patch_to(&skips, start);
-        let back = self.emit(Op::Jump(0), clause.target.span);
-        self.scope().patch_to(&[back], start);
+        self.scope().patch(&skips);
+        self.repeat(start, clause.target.span);
         self.scope().patch(&[exit]);
         self.scope().assigned = assigned;
         Ok(())
@@ -1793,10 +2069,28 @@ impl<'a> Compiler<'a> {
             && keywords.is_empty()
             && let ExprKind::Attr { target, name } = &callee.kind
         {
-            self.expr_to(target, base)?;
-            let count = self.args(args)?;
-            let name = self.scope().name(name);
-            self.emit(Op::CallMethod(base, name, count), span);
+            // Arguments cannot rebind a register variable, so the call reads it directly.
+            let variable = match &target.kind {
+                ExprKind::Name(receiver) => match self.resolve(receiver) {
+                    Place::Register(reg) => {
+                        self.check_assigned(receiver, reg, target.span);
+                        Some(reg)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            let short = u8::try_from(args.len()).ok();
+            if let (Some(receiver), Some(count)) = (variable, short) {
+                self.args(args)?;
+                let name = self.scope().name(name);
+                self.emit(Op::CallMethodOn(count, base, receiver, name), span);
+            } else {
+                self.expr_to(target, base)?;
+                let count = self.args(args)?;
+                let name = self.scope().name(name);
+                self.emit(Op::CallMethod(base, name, count), span);
+            }
             self.scope().next = base + 1;
             return Ok(base);
         }
@@ -1823,8 +2117,16 @@ impl<'a> Compiler<'a> {
         for arg in args {
             let reg = self.alloc();
             self.expr_to(arg.expr(), reg)?;
+            self.check_element(arg.expr().span, reg);
         }
         Ok(self.scope().index(args.len()))
+    }
+
+    /// Checks a value before it is put into a typed collection, unless it is proven.
+    fn check_element(&mut self, value: Span, reg: Reg) {
+        if let Some(ty) = self.typed.element_check(value).cloned() {
+            self.cast(reg, &ty, value);
+        }
     }
 
     /// Builds one list and one dict from arguments that contain `*` or `**`.
@@ -1887,6 +2189,15 @@ fn is_builtin(name: &str) -> bool {
             .any(|(exception, _)| *exception == name)
 }
 
+/// Operators of `BinaryInt` and `BinaryConst`.
+const fn is_arithmetic(op: BinaryOp) -> bool {
+    !op.is_comparison()
+}
+
+const fn is_starred(expr: &Expr) -> bool {
+    matches!(expr.kind, ExprKind::Starred(_))
+}
+
 /// Integer literal that fits the immediate operand of an instruction.
 fn small_int(expr: &Expr) -> Option<i16> {
     match &expr.kind {
@@ -1909,6 +2220,18 @@ const fn writes_once(expr: &Expr) -> bool {
         ExprKind::Dict(pairs) => pairs.len() <= LITERAL_CHUNK,
         _ => true,
     }
+}
+
+const fn is_literal(expr: &Expr) -> bool {
+    matches!(
+        expr.kind,
+        ExprKind::Int(_)
+            | ExprKind::Float(_)
+            | ExprKind::String(_)
+            | ExprKind::Bytes(_)
+            | ExprKind::Bool(_)
+            | ExprKind::None
+    )
 }
 
 #[cfg(test)]

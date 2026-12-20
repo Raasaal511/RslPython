@@ -1,0 +1,46 @@
+from dataclasses import asdict, dataclass, field, replace
+
+
+@dataclass
+class User:
+    name: str
+    age: int = 18
+    tags: list[str] = field(default_factory=list)
+
+    def title(self):
+        return f"{self.name} ({self.age})"
+
+
+@dataclass
+class Admin(User):
+    level: int = 1
+
+
+@dataclass(frozen=True, order=True)
+class Point:
+    x: int
+    y: int = 0
+
+
+a = User("Ann")
+b = User("Ann", age=18, tags=[])
+print(a, a == b, a.title())
+a.tags.append("new")
+print(a == b, b.tags)
+print(Admin("Bob", 40, level=3))
+print(asdict(a), replace(a, age=20))
+print(sorted([Point(2), Point(1, 5), Point(1, 2)]))
+try:
+    Point(1).x = 5
+except AttributeError as error:
+    print(type(error).__name__, error)
+try:
+    @dataclass
+    class Bad:
+        items: list = []
+except ValueError as error:
+    print(error)
+try:
+    User()
+except TypeError:
+    print("missing")

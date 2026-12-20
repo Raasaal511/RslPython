@@ -1,0 +1,47 @@
+import dotenv
+import fs
+import os
+
+path = "dotenv_ui_test.env"
+os.environ["DOTENV_UI_BASE"] = "from-env"
+os.environ["DOTENV_UI_EXISTING"] = "old"
+
+text = """\ufeff# a comment
+FIRST=1
+export SECOND = two words
+
+THIRD=value # trailing comment
+HASH=a#b
+EMPTY=
+SINGLE='lit\\n ${FIRST} # kept'
+DOUBLE="tab\\t nl\\n quote\\" back\\\\ ${FIRST}"
+MULTI="line one
+line two"
+JOINED=${FIRST}-${SECOND}-${DOTENV_UI_BASE}-${DOTENV_UI_NOPE}-end
+DEFAULTED=${DOTENV_UI_NOPE:-fallback}
+DOTENV_UI_EXISTING=new
+   INDENTED  =  spaced   
+"""
+fs.write(path, text.replace("\n", "\r\n"))
+values = dotenv.dotenv_values(path)
+for key, value in values.items():
+    print(key, repr(value))
+
+print(dotenv.load_dotenv(path))
+print(os.environ["FIRST"], os.environ["DOTENV_UI_EXISTING"])
+print(dotenv.load_dotenv(path, override=True))
+print(os.environ["DOTENV_UI_EXISTING"])
+print(dotenv.load_dotenv("dotenv_ui_missing.env"), dotenv.dotenv_values("dotenv_ui_missing.env"))
+
+bad = ["NOEQUALS", "A=1\nB B=2", "A='open", 'A="open', "A='x' junk", "=value", "A=1\n\nsecret-token-123"]
+for source in bad:
+    fs.write(path, source)
+    try:
+        dotenv.dotenv_values(path)
+    except ValueError as error:
+        message = str(error)
+        print(message.replace(path, "FILE"), "secret" in message or "open" in message)
+
+fs.write(path, "")
+print(dotenv.dotenv_values(path), dotenv.load_dotenv(path))
+fs.remove(path)

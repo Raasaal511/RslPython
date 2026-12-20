@@ -1,0 +1,16 @@
+---
+source: crates/rsl_vm/src/postgres.rs
+expression: output.stdout
+---
+ValueError Pool() URL: expected postgres://user:password@host/database
+ValueError Pool() URL: invalid connection string: unknown option `nope`
+ValueError Pool() size must be a positive int
+<Pool>
+TypeError the arguments of a query must be a list such as `[user_id]`, found `int`
+TypeError expected a type such as `User` or `list[User]`, found `int`
+PostgresError use `with db.transaction()` instead of `BEGIN`
+PostgresError use `with db.transaction()` instead of `COMMIT`
+ValueError isolation must be `read committed`, `repeatable read`, or `serializable`
+PostgresError enter the transaction with `with` first
+True None
+PostgresError the pool is closed

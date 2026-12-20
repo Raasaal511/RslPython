@@ -22,7 +22,7 @@ rsl_compiler = { path = "crates/rsl_compiler" }
 rsl_vm = { path = "crates/rsl_vm" }
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 
 [workspace.lints.rust]

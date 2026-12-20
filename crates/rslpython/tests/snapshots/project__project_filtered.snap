@@ -1,0 +1,8 @@
+---
+source: crates/rslpython/tests/project.rs
+expression: stable(&output.stdout)
+---
+tests/test_users.rspy
+  ok    TestThings.test_b N ms)
+
+1 passed in N ms

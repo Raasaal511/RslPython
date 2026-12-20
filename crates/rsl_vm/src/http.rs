@@ -1,21 +1,29 @@
 //! HTTP client objects and work that `await` can wait for.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use ::bytes::Bytes;
 use ureq::{Agent, ResponseExt};
 
 use crate::builtins::{given, integer, natives, option, text};
+use crate::bytes;
 use crate::dict::Dict;
 use crate::error::{Result, http_error, type_error, value_error};
 use crate::interp::{Vm, bind_method};
 use crate::json::{self, Style};
+use crate::postgres;
+use crate::regex::{self, MatchData, Pattern};
 use crate::serve;
+use crate::shape;
+use crate::stream;
 use crate::task::{Failure, Job};
-use crate::value::{Native, Value};
+use crate::value::{BuiltinType, Native, Value};
 use crate::wire::Snapshot;
 
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
@@ -45,7 +53,7 @@ pub static FUNCTIONS: &[Native] = natives! {
         let request = simple_request("POST", args)?;
         vm.send(&ClientState::new(String::new()), request)
     };
-    "serve"("handler", "port", "host", "workers") 2 serve::serve;
+    "serve"("handler", "port", "host", "workers", "grace") 2 serve::serve;
 };
 
 static CLIENT: &[Native] = natives! {
@@ -97,8 +105,11 @@ static CLIENT: &[Native] = natives! {
 };
 
 static REQUEST: &[Native] = natives! {
-    "body"("self", "text") 2 |_, args| {
-        let body = text(&args[1], "body()")?.to_string();
+    "body"("self", "data") 2 |_, args| {
+        let body = match &args[1] {
+            Value::Bytes(data) => data.to_vec(),
+            data => text(data, "body()")?.as_bytes().to_vec(),
+        };
         change_request(args, |request| request.body = Some(body))
     };
     "header"("self", "name", "value") 3 |_, args| {
@@ -131,9 +142,17 @@ static RESPONSE: &[Native] = natives! {
             Ok(found.unwrap_or(Value::None))
         })
     };
-    "json"("self") 1 |_, args| with_response(args, |response| {
-        json::decode(&response.text).map_err(|_| http_error("response is not JSON"))
-    });
+    "json"("self", "type") 1 |vm, args| {
+        let value = with_response(args, |response| {
+            let text = std::str::from_utf8(&response.content).ok();
+            text.and_then(|text| json::decode(text).ok())
+                .ok_or_else(|| http_error("response is not JSON"))
+        })?;
+        match given(args, 1) {
+            Some(kind) => shape::convert(vm, value, kind),
+            None => Ok(value),
+        }
+    };
     "raise_for_status"("self") 1 |_, args| with_response(args, |response| {
         if (200..300).contains(&response.status) {
             Ok(args[0].clone())
@@ -154,28 +173,124 @@ enum HostData {
     Client(ClientState),
     Request(RequestState),
     Response(FinishedResponse),
+    /// Pool or transaction of the `postgres` module.
+    Database(postgres::Object),
+    /// File opened by `open`, or a standard stream.
+    File(Rc<stream::File>),
     /// Work that was not awaited yet.
     Pending(Option<Pending>),
+    /// State of a native object of another module, such as a random generator or a hash.
+    Opaque(Box<dyn Opaque>),
+    /// Compiled pattern of the `re` module.
+    Pattern(Arc<Pattern>),
+    /// Result of a search of the `re` module.
+    Match(Rc<MatchData>),
+}
+
+/// Native object whose state lives in Rust. It cannot be sent to another worker.
+pub trait Opaque: Any + std::fmt::Debug {
+    /// Type name.
+    fn kind(&self) -> BuiltinType;
+    /// Methods.
+    fn methods(&self) -> &'static [Native];
+    /// Reads a field that is not a method.
+    fn field(&self, name: &str) -> Option<Value>;
+    /// Gives access to the real type.
+    fn as_any(&mut self) -> &mut dyn Any;
+}
+
+/// Wraps native state into a value.
+pub fn opaque(state: impl Opaque) -> Value {
+    host(HostData::Opaque(Box::new(state)))
+}
+
+/// Runs a function on the state of type `T`, or returns `None` for another value.
+pub fn with_opaque<T: Opaque, R>(value: &Value, function: impl FnOnce(&mut T) -> R) -> Option<R> {
+    let Value::Host(object) = value else {
+        return None;
+    };
+    let mut data = object.data.borrow_mut();
+    let HostData::Opaque(state) = &mut *data else {
+        return None;
+    };
+    state.as_any().downcast_mut::<T>().map(function)
 }
 
 impl HostObject {
     /// Type name.
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> BuiltinType {
         match &*self.data.borrow() {
-            HostData::Client(_) => "Client",
-            HostData::Request(_) => "Request",
-            HostData::Response(_) => "Response",
-            HostData::Pending(_) => "Pending",
+            HostData::Client(_) => BuiltinType::Client,
+            HostData::Request(_) => BuiltinType::Request,
+            HostData::Response(_) => BuiltinType::Response,
+            HostData::Database(object) => object.kind(),
+            HostData::File(file) => file.kind(),
+            HostData::Pending(_) => BuiltinType::Pending,
+            HostData::Opaque(state) => state.kind(),
+            HostData::Pattern(_) => BuiltinType::Pattern,
+            HostData::Match(_) => BuiltinType::Match,
         }
     }
 
-    /// Returns a copy of a client. Copies share the connection pool and cookies.
-    pub fn client(&self) -> Option<ClientState> {
+    /// Returns the file of a file object.
+    pub fn file(&self) -> Option<Rc<stream::File>> {
         match &*self.data.borrow() {
-            HostData::Client(client) => Some(client.clone()),
+            HostData::File(file) => Some(Rc::clone(file)),
             _ => None,
         }
     }
+
+    /// Text of `repr`.
+    pub fn describe(&self, vm: &mut Vm) -> Result<String> {
+        if let Some(file) = self.file() {
+            return file.describe(vm);
+        }
+        Ok(match &*self.data.borrow() {
+            HostData::Pattern(pattern) => regex::pattern_repr(pattern),
+            HostData::Match(found) => regex::match_repr(found),
+            _ => format!("<{}>", self.kind().name()),
+        })
+    }
+
+    /// Implements `object[index]`.
+    pub fn subscript(&self, index: &Value) -> Result {
+        match &*self.data.borrow() {
+            HostData::Match(found) => regex::match_subscript(found, index),
+            _ => Err(type_error(format!(
+                "cannot index `{}` with `{}`",
+                self.kind().name(),
+                index.type_name()
+            ))),
+        }
+    }
+
+    /// Returns the part that another thread may use as well.
+    pub fn shared(&self) -> Option<Shared> {
+        match &*self.data.borrow() {
+            HostData::Client(client) => Some(Shared::Client(client.clone())),
+            HostData::Database(postgres::Object::Pool(pool)) => {
+                Some(Shared::Pool(Arc::clone(pool)))
+            }
+            HostData::Pattern(pattern) => Some(Shared::Pattern(Arc::clone(pattern))),
+            _ => None,
+        }
+    }
+
+    /// Returns true for work that nobody has awaited.
+    pub fn is_pending(&self) -> bool {
+        matches!(&*self.data.borrow(), HostData::Pending(Some(_)))
+    }
+}
+
+/// Object that every worker may use at the same time.
+#[derive(Clone, Debug)]
+pub enum Shared {
+    /// HTTP client. Copies share connections and cookies.
+    Client(ClientState),
+    /// Connections to a database.
+    Pool(Arc<postgres::Pool>),
+    /// Compiled pattern.
+    Pattern(Arc<Pattern>),
 }
 
 /// Client settings.
@@ -193,7 +308,7 @@ struct RequestState {
     url: String,
     query: Vec<(String, String)>,
     headers: Vec<(String, String)>,
-    body: Option<String>,
+    body: Option<Vec<u8>>,
     timeout_secs: Option<u64>,
 }
 
@@ -204,7 +319,7 @@ pub struct PreparedRequest {
     method: String,
     url: String,
     headers: Vec<(String, String)>,
-    body: Option<String>,
+    body: Option<Vec<u8>>,
     timeout_secs: u64,
 }
 
@@ -214,7 +329,7 @@ pub struct FinishedResponse {
     status: u16,
     url: String,
     headers: Vec<(String, String)>,
-    text: String,
+    content: Bytes,
 }
 
 /// Work that `await` can wait for without blocking other requests.
@@ -226,6 +341,8 @@ pub enum Pending {
     Many(Vec<PreparedRequest>),
     /// Delay.
     Sleep(Duration),
+    /// Call to a database.
+    Database(Box<postgres::Call>),
     /// Function call in another worker.
     Task(Box<Job>),
 }
@@ -239,25 +356,28 @@ pub enum Finished {
     Many(Vec<FinishedResponse>),
     /// Nothing.
     None,
+    /// Answer of a database.
+    Database(postgres::Answer),
     /// Value returned by a worker.
     Task(Snapshot),
 }
 
 impl Finished {
     /// Converts the result into a value of this interpreter.
-    pub fn into_value(self) -> Value {
-        match self {
+    pub fn into_value(self, vm: &mut Vm) -> Result {
+        Ok(match self {
             Self::One(response) => response_value(response),
             Self::Many(responses) => {
                 Value::list(responses.into_iter().map(response_value).collect())
             }
             Self::None => Value::None,
+            Self::Database(answer) => return answer.into_value(vm),
             Self::Task(snapshot) => snapshot
                 .into_values()
                 .into_iter()
                 .next()
                 .unwrap_or(Value::None),
-        }
+        })
     }
 }
 
@@ -268,7 +388,7 @@ impl Vm {
             return Ok(host(HostData::Pending(Some(pending))));
         }
         self.output.flush();
-        finish(pending).map(Finished::into_value)
+        finish(pending)?.into_value(self)
     }
 
     fn send(&mut self, client: &ClientState, request: RequestState) -> Result {
@@ -297,6 +417,7 @@ pub fn finish(pending: Pending) -> Result<Finished> {
             thread::sleep(duration);
             Ok(Finished::None)
         }
+        Pending::Database(call) => call.finish(),
         Pending::Task(job) => thread::Builder::new()
             .stack_size(crate::task::STACK)
             .spawn(move || job.execute())
@@ -351,12 +472,22 @@ pub fn attribute(_: &mut Vm, object: &Rc<HostObject>, name: &str) -> Result {
     let table = match &*object.data.borrow() {
         HostData::Client(_) => CLIENT,
         HostData::Request(_) => REQUEST,
+        HostData::Database(object) => object.methods(),
+        HostData::File(file) => {
+            if let Some(value) = file.field(name) {
+                return Ok(value);
+            }
+            stream::METHODS
+        }
+        HostData::Pattern(pattern) => return regex::pattern_attribute(object, pattern, name),
+        HostData::Match(found) => return regex::match_attribute(object, found, name),
         HostData::Response(response) => {
             match name {
                 "status" => return Ok(Value::Int(i64::from(response.status))),
                 "ok" => return Ok(Value::Bool((200..300).contains(&response.status))),
                 "url" => return Ok(Value::str(response.url.as_str())),
-                "text" => return Ok(Value::str(response.text.as_str())),
+                "content" => return Ok(bytes::value(response.content.clone())),
+                "text" => return Ok(Value::str(&*String::from_utf8_lossy(&response.content))),
                 "headers" => {
                     let mut headers = Dict::default();
                     for (name, value) in &response.headers {
@@ -373,6 +504,12 @@ pub fn attribute(_: &mut Vm, object: &Rc<HostObject>, name: &str) -> Result {
                 "use `await` before reading `{name}` of a network call"
             )));
         }
+        HostData::Opaque(state) => {
+            if let Some(field) = state.field(name) {
+                return Ok(field);
+            }
+            state.methods()
+        }
     };
     table
         .iter()
@@ -381,7 +518,10 @@ pub fn attribute(_: &mut Vm, object: &Rc<HostObject>, name: &str) -> Result {
         .ok_or_else(|| {
             crate::error::raise(
                 "AttributeError",
-                format!("`{}` object has no attribute `{name}`", object.kind()),
+                format!(
+                    "`{}` object has no attribute `{name}`",
+                    object.kind().name()
+                ),
             )
         })
 }
@@ -432,7 +572,7 @@ impl RequestState {
     }
 
     fn set_json(&mut self, body: String) {
-        self.body = Some(body);
+        self.body = Some(body.into_bytes());
         set_header(&mut self.headers, "Content-Type", "application/json");
     }
 }
@@ -485,12 +625,13 @@ impl PreparedRequest {
             status: response.status().as_u16(),
             url: response.get_uri().to_string(),
             headers,
-            text: response
+            content: response
                 .body_mut()
                 .with_config()
                 .limit(MAX_BODY_BYTES)
-                .read_to_string()
-                .map_err(failed)?,
+                .read_to_vec()
+                .map_err(failed)?
+                .into(),
         })
     }
 }
@@ -518,11 +659,13 @@ fn simple_request(method: &str, args: &[Value]) -> Result<RequestState> {
         return Ok(request);
     }
     match extra {
-        Value::Str(body) => request.body = Some(body.to_string()),
+        Value::Str(body) => request.body = Some(body.as_bytes().to_vec()),
+        Value::Bytes(body) => request.body = Some(body.to_vec()),
         Value::Dict(_) | Value::List(_) => request.set_json(json::encode(extra, Style::Compact)?),
+        value if json::is_object(value) => request.set_json(json::encode(value, Style::Compact)?),
         other => {
             return Err(type_error(format!(
-                "request body must be str, dict, or list, found `{}`",
+                "request body must be str, bytes, dict, or list, found `{}`",
                 other.type_name()
             )));
         }
@@ -566,10 +709,31 @@ fn this_host(args: &[Value]) -> Result<&Rc<HostObject>> {
     }
 }
 
-fn this_client(args: &[Value]) -> Result<ClientState> {
+/// Returns the file that a method was called on.
+pub fn this_file(args: &[Value]) -> Result<Rc<stream::File>> {
     this_host(args)?
-        .client()
-        .ok_or_else(|| type_error("expected a Client"))
+        .file()
+        .ok_or_else(|| type_error("expected a file object"))
+}
+
+/// Wraps a file in an object of the program.
+pub fn file_value(file: Rc<stream::File>) -> Value {
+    host(HostData::File(file))
+}
+
+fn this_client(args: &[Value]) -> Result<ClientState> {
+    match this_host(args)?.shared() {
+        Some(Shared::Client(client)) => Ok(client),
+        _ => Err(type_error("expected a Client")),
+    }
+}
+
+/// Returns the pool or transaction that a method was called on.
+pub fn this_database(args: &[Value]) -> Result<postgres::Object> {
+    match &*this_host(args)?.data.borrow() {
+        HostData::Database(object) => Ok(object.clone()),
+        _ => Err(type_error("expected a Pool or a Transaction")),
+    }
 }
 
 fn host(data: HostData) -> Value {
@@ -578,9 +742,54 @@ fn host(data: HostData) -> Value {
     }))
 }
 
-/// Creates a client object.
-pub fn client_value(client: ClientState) -> Value {
+fn client_value(client: ClientState) -> Value {
     host(HostData::Client(client))
+}
+
+/// Creates an object of the `postgres` module.
+pub fn database(object: postgres::Object) -> Value {
+    host(HostData::Database(object))
+}
+
+/// Creates the object of another worker in this one.
+pub fn host_value(shared: Shared) -> Value {
+    match shared {
+        Shared::Client(client) => client_value(client),
+        Shared::Pool(pool) => database(postgres::Object::Pool(pool)),
+        Shared::Pattern(pattern) => pattern_value(pattern),
+    }
+}
+
+/// Creates a compiled pattern.
+pub fn pattern_value(pattern: Arc<Pattern>) -> Value {
+    host(HostData::Pattern(pattern))
+}
+
+/// Creates the result of a search.
+pub fn match_value(found: MatchData) -> Value {
+    host(HostData::Match(Rc::new(found)))
+}
+
+/// Returns the pattern in a value.
+pub fn pattern_of(value: &Value) -> Option<Arc<Pattern>> {
+    match value {
+        Value::Host(object) => match &*object.data.borrow() {
+            HostData::Pattern(pattern) => Some(Arc::clone(pattern)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Returns the result of a search in a value.
+pub fn match_of(value: &Value) -> Option<Rc<MatchData>> {
+    match value {
+        Value::Host(object) => match &*object.data.borrow() {
+            HostData::Match(found) => Some(Rc::clone(found)),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn response_value(response: FinishedResponse) -> Value {

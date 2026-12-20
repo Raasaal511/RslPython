@@ -48,10 +48,13 @@ fn check_outputs(dir: &Path) {
             )
         );
         let expected_path = path.with_extension("stdout");
-        if expected_path.exists() {
-            let expected = read_case(&expected_path);
-            assert_eq!(output.stdout, expected, "{}", path.display());
-        }
+        assert!(
+            expected_path.exists(),
+            "{} is missing",
+            expected_path.display()
+        );
+        let expected = read_case(&expected_path);
+        assert_eq!(output.stdout, expected, "{}", path.display());
     }
 }
 

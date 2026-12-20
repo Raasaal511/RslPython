@@ -1,0 +1,110 @@
+import hashlib
+import hmac
+
+NAMES = ["md5", "sha1", "sha224", "sha256", "sha384", "sha512"]
+SIZES = [0, 1, 2, 3, 54, 55, 56, 57, 63, 64, 65, 111, 112, 113, 119, 120, 127, 128, 129, 191, 192, 255, 256, 1000, 4097]
+
+
+def sample(size):
+    return bytes([(i * 7 + 13) % 256 for i in range(size)])
+
+
+print([name in hashlib.algorithms_available for name in NAMES])
+
+# Known vectors
+print(hashlib.md5(b"").hexdigest())
+print(hashlib.md5(b"The quick brown fox jumps over the lazy dog").hexdigest())
+print(hashlib.sha1(b"").hexdigest())
+print(hashlib.sha1(b"abc").hexdigest())
+print(hashlib.sha224(b"abc").hexdigest())
+print(hashlib.sha256(b"").hexdigest())
+print(hashlib.sha256(b"abc").hexdigest())
+print(hashlib.sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq").hexdigest())
+print(hashlib.sha384(b"abc").hexdigest())
+print(hashlib.sha512(b"abc").hexdigest())
+print(hashlib.sha512(b"").hexdigest())
+print(hashlib.sha256(b"a" * 1000000).hexdigest())
+
+# Sizes around the block boundaries, one shot and in pieces
+for name in NAMES:
+    for size in SIZES:
+        data = sample(size)
+        whole = hashlib.new(name, data)
+        piece = hashlib.new(name)
+        for start in range(0, size, 7):
+            piece.update(data[start:start + 7])
+        copy = hashlib.new(name, data[: size // 2])
+        clone = copy.copy()
+        copy.update(data[size // 2:])
+        print(name, size, whole.hexdigest() == piece.hexdigest() == copy.hexdigest(), whole.hexdigest()[:16], clone.hexdigest() == hashlib.new(name, data[: size // 2]).hexdigest())
+
+for name in NAMES:
+    h = hashlib.new(name, b"abc")
+    print(h.name, h.digest_size, h.block_size, len(h.digest()), len(h.hexdigest()), h.digest().hex() == h.hexdigest(), type(h.digest()).__name__)
+    c = h.copy()
+    h.update(b"def")
+    print(c.hexdigest() == hashlib.new(name, b"abc").hexdigest(), h.hexdigest() == hashlib.new(name, b"abcdef").hexdigest())
+    print(hashlib.new(name.upper(), b"abc").hexdigest() == c.hexdigest())
+
+print(hashlib.sha1().hexdigest(), hashlib.new("sha256").hexdigest())
+
+# pbkdf2
+print(hashlib.pbkdf2_hmac("sha1", b"password", b"salt", 1).hex())
+print(hashlib.pbkdf2_hmac("sha1", b"password", b"salt", 2, 20).hex())
+print(hashlib.pbkdf2_hmac("sha256", b"password", b"salt", 1).hex())
+print(hashlib.pbkdf2_hmac("sha256", b"password", b"salt", 4096, 40).hex())
+print(hashlib.pbkdf2_hmac("sha512", b"password", b"salt", 100).hex())
+print(hashlib.pbkdf2_hmac("md5", b"pw", b"s", 10, 5).hex(), hashlib.pbkdf2_hmac("sha224", b"", b"", 3, 100).hex())
+print(hashlib.pbkdf2_hmac("sha384", b"k" * 200, b"s" * 200, 7, 130).hex())
+
+# hmac
+for name in NAMES:
+    for size in [0, 1, 63, 64, 65, 127, 128, 129, 300]:
+        key = sample(size)
+        for message in [b"", b"abc", sample(200)]:
+            mac = hmac.new(key, message, name)
+            part = hmac.new(key, digestmod=name)
+            part.update(message[:3])
+            part.update(message[3:])
+            print(name, size, len(message), mac.hexdigest() == part.hexdigest() == hmac.digest(key, message, name).hex(), mac.hexdigest()[:16])
+print(hmac.new(b"key", b"The quick brown fox jumps over the lazy dog", hashlib.sha256).hexdigest())
+print(hmac.new(b"key", b"The quick brown fox jumps over the lazy dog", "md5").hexdigest())
+print(hmac.new(b"key", b"The quick brown fox jumps over the lazy dog", digestmod=hashlib.sha1).hexdigest())
+m = hmac.new(b"k", b"a", "sha256")
+c = m.copy()
+m.update(b"b")
+print(m.name, m.digest_size, m.block_size, c.hexdigest() == hmac.new(b"k", b"a", "sha256").hexdigest(), m.hexdigest() == hmac.new(b"k", b"ab", "sha256").hexdigest())
+print(hmac.compare_digest(b"abc", b"abc"), hmac.compare_digest(b"abc", b"abd"), hmac.compare_digest(b"abc", b"ab"), hmac.compare_digest(b"", b""), hmac.compare_digest(b"a", b""))
+print(hmac.compare_digest("abc", "abc"), hmac.compare_digest("abc", "abd"), hmac.compare_digest("", "x"))
+
+
+def attempt(function, *args, **kwargs):
+    try:
+        print(function(*args, **kwargs))
+    except Exception as error:
+        print(type(error).__name__, error)
+
+
+attempt(hashlib.sha256, "text")
+attempt(hashlib.md5, "")
+attempt(hashlib.new, "sha256", "text")
+attempt(hashlib.new, "nothing")
+attempt(hashlib.new, "sha3_999", b"")
+attempt(hashlib.sha256, 5)
+attempt(hashlib.sha256(b"").update, "x")
+attempt(hashlib.pbkdf2_hmac, "sha256", "pw", b"s", 1)
+attempt(hashlib.pbkdf2_hmac, "sha256", b"pw", "s", 1)
+attempt(hashlib.pbkdf2_hmac, "sha256", b"pw", b"s", 0)
+attempt(hashlib.pbkdf2_hmac, "sha256", b"pw", b"s", -3)
+attempt(hashlib.pbkdf2_hmac, "sha256", b"pw", b"s", 1, 0)
+attempt(hashlib.pbkdf2_hmac, "sha256", b"pw", b"s", 1, -1)
+attempt(hashlib.pbkdf2_hmac, "sha256", b"pw", b"s", 1.5)
+attempt(hmac.new, b"key", b"msg")
+attempt(hmac.new, "key", b"msg", "sha256")
+attempt(hmac.new, b"key", "msg", "sha256")
+attempt(hmac.new, b"key", b"msg", "nothing")
+attempt(hmac.digest, b"k", "m", "sha256")
+attempt(hmac.compare_digest, "abc", b"abc")
+attempt(hmac.compare_digest, "h\u00e9", "h\u00e9")
+attempt(hmac.compare_digest, 1, 2)
+attempt(hmac.compare_digest, "a", 1)

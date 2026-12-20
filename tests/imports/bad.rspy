@@ -1,0 +1,24 @@
+from shop import User as Person
+from shop.models import Address, User, register, total
+from shop.store import first
+
+
+class Boss(User):
+    def show(self):
+        return self.salary
+
+
+user = User("ann", address=Address("main"))
+user.nmae
+user.greet()
+user.home().stret
+register("bob").greet("x")
+first().nmae
+total()
+total([1], begin=2)
+Person()
+Boss("eve").title
+
+
+def show(person: Person):
+    person.nmae

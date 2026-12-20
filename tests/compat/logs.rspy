@@ -1,0 +1,55 @@
+# Only logs here: they go to standard error, which is not buffered like `print`.
+import logging
+
+early = logging.getLogger("early")
+early.warning("shown without settings: %s", 1)
+early.info("hidden")
+
+logging.basicConfig(
+    level=logging.DEBUG,
+    format="%(levelname)-8s|%(name)s|%(lineno)d|%(funcName)s|%(message)s|%(levelno)03d",
+)
+logging.basicConfig(level=logging.ERROR, format="the second call changes nothing")
+log = logging.getLogger("app.db")
+
+
+def work():
+    log.info("from a function")
+    return [log.debug("from a comprehension %d", i) for i in range(2)]
+
+
+work()
+log.debug("no arguments: 100% and %s")
+log.info("%s %r %d %i %5d|%-5d|%05d|%+d", "text", "text", 7.9, True, 42, 42, 42, 42)
+log.info("%f %.2f %8.3f|%-8.1f|%e %g %G %.0f", 1.5, 2.345, 3.14159, 2.25, 12345.678, 0.0001, 1e20, 2.5)
+log.info("%x %X %#x %o %#o %.3s|%10s|%-10s|%%", 255, 255, 255, 8, 8, "abcdef", "right", "left")
+log.info("%(a)s and %(b)03d", {"a": [1], "b": 2})
+log.info({"not": "text"})
+log.info(None)
+log.warning("%s", ("one", "tuple"))
+log.warning("with extra", extra={"user": 5})
+log.log(25, "own level")
+log.log(logging.CRITICAL, "critical")
+logging.critical("root %s", "message")
+
+parent = logging.getLogger("app")
+parent.setLevel("ERROR")
+log.warning("hidden by the parent")
+log.error("the parent allows errors")
+log.setLevel(logging.INFO)
+log.info("an own level wins over the parent")
+log.debug("hidden")
+root = logging.getLogger()
+root.info("%s %s %s", log.getEffectiveLevel(), log.isEnabledFor(10), parent.isEnabledFor(40))
+root.info("%s %s", log is logging.getLogger("app.db"), log.getChild("x").name)
+root.info("%s %s %s", logging.getLevelName(30), logging.getLevelName(31), log.parent.name)
+root.info("%s", log)
+
+logging.basicConfig(level=logging.INFO, force=True)
+log.info("default format")
+logging.basicConfig(format="%(user)s %(message)s", force=True)
+log.info("a field of the message", extra={"user": "ada"})
+try:
+    root.setLevel("LOUD")
+except ValueError:
+    log.info("unknown level", extra={"user": "ada"})

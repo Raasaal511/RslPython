@@ -1,0 +1,327 @@
+"""SewnAPI, the web framework. Annotations of a handler are the contract of its route.
+
+import sewn
+
+app = sewn.App()
+
+@app.get("/users/{id}")
+async def get_user(id: int) -> dict:
+    return {"id": id}
+
+app.run(8080)
+
+The API is described at /openapi.json, and /docs shows it with Swagger UI.
+"""
+
+import _sewn
+import http
+import json
+from dataclasses import is_dataclass
+
+_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+
+_DOCS = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TITLE</title>
+<link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous">
+</head>
+<body>
+<div id="swagger-ui">Swagger UI is loaded from unpkg.com. The description itself is in <a href="openapi.json">openapi.json</a>.</div>
+<script src="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"></script>
+<script>SwaggerUIBundle({url: "openapi.json", dom_id: "#swagger-ui"})</script>
+</body>
+</html>
+"""
+
+
+class HTTPError(Exception):
+    """Raise it in a handler to answer with an error status."""
+
+    def __init__(self, status, message=""):
+        super().__init__(message)
+        self.status = status
+
+
+def _split(path):
+    return [part for part in path.split("/") if part != ""]
+
+
+def _is_param(part):
+    return part.startswith("{") and part.endswith("}")
+
+
+def _is_response(value):
+    """The server reads `status`, `body`, and `headers` from such a dict."""
+    return isinstance(value, dict) and ("body" in value or isinstance(value.get("status"), int))
+
+
+class _Param:
+    def __init__(self, name, kind, default):
+        self.name = name
+        self.kind = kind
+        self.required = not default
+        self.default = default[0] if default else None
+
+
+class _Route:
+    """Handler with the contract that its annotations declare."""
+
+    def __init__(self, method, path, handler, status, summary, tags):
+        params, self.returns, self.declared = _sewn.signature(handler)
+        self.method = method
+        self.parts = _split(path)
+        self.handler = handler
+        self.name = handler.__name__
+        self.status = status
+        self.summary = summary
+        self.tags = tags
+        self.raw = False
+        self.body = None
+        self.path = []
+        self.query = []
+        names = [part[1:-1] for part in self.parts if _is_param(part)]
+        for name, kind, default in params:
+            param = _Param(name, kind, default)
+            if name in names:
+                self.path.append(param)
+            elif name == "req":
+                self.raw = True
+                continue
+            elif name == "body":
+                self.body = param
+                continue
+            else:
+                self.query.append(param)
+            if not _sewn.is_text(kind):
+                raise TypeError(
+                    f"`{name}` of handler `{self.name}` cannot be read from the URL as `{_show(kind)}`. "
+                    "The body of the request is the parameter `body`"
+                )
+        # A declared type such as `str | None` makes text a JSON value.
+        self.text = not self.declared or self.returns in (None, str, object)
+        known = [param.name for param in self.path]
+        for name in names:
+            if name not in known and not self.raw:
+                raise TypeError(f"handler `{self.name}` does not take `{name}` of the path `{path}`")
+
+    async def call(self, req):
+        values = {}
+        for param in self.path:
+            values[param.name] = _read("path", param, req["params"][param.name])
+        for param in self.query:
+            if param.name in req["query"]:
+                values[param.name] = _read("query", param, req["query"][param.name])
+            elif param.required:
+                raise HTTPError(422, f"query: {param.name}: the parameter is missing")
+        if self.body is not None and (self.body.required or req["content"]):
+            values["body"] = self._read_body(req)
+        if self.raw:
+            values["req"] = req
+        return self._answer(await self.handler(**values))
+
+    def types(self):
+        """Types in the order in which the description of the route uses them."""
+        found = [param.kind for param in self.path + self.query]
+        if self.body is not None:
+            found.append(self.body.kind)
+        if self._has_answer():
+            found.append(self.returns)
+        return found
+
+    def _has_answer(self):
+        return self.declared and self.returns not in (None, bytes)
+
+    def describe(self, name, schemas):
+        """Describes the route. `schemas` belong to `types`."""
+        schemas = list(schemas)
+        success = {"description": "Success"}
+        operation = {
+            "operationId": name,
+            "summary": self.summary or self.name.replace("_", " ").strip().capitalize(),
+            "responses": {str(self.status): success},
+        }
+        if self.tags:
+            operation["tags"] = self.tags
+        params = []
+        for place, group in [("path", self.path), ("query", self.query)]:
+            for param in group:
+                schema = dict(schemas.pop(0))
+                if param.default is not None:
+                    schema["default"] = param.default
+                required = place == "path" or param.required
+                item = {"name": param.name, "in": place, "required": required, "schema": schema}
+                params.append(item)
+        if params:
+            operation["parameters"] = params
+        responses = operation["responses"]
+        if self.body is not None:
+            content = {"application/json": {"schema": schemas.pop(0)}}
+            operation["requestBody"] = {"required": self.body.required, "content": content}
+            responses["400"] = _failure("The body is not valid JSON")
+            responses["415"] = _failure("The body is not sent as JSON")
+        if params or self.body is not None:
+            responses["422"] = _failure("The request does not fit the types")
+        if self._has_answer():
+            media = "text/plain" if self.returns is str else "application/json"
+            success["content"] = {media: {"schema": schemas.pop(0)}}
+        elif self.declared and self.returns is bytes:
+            success["content"] = {"application/octet-stream": {}}
+        return operation
+
+    def _read_body(self, req):
+        kind = req["headers"].get("content-type", "").lower()
+        if not kind.startswith("application/json"):
+            raise HTTPError(415, "expected a body of the type application/json")
+        try:
+            data = json.loads(req["content"])
+        except ValueError:
+            raise HTTPError(400, "body is not valid JSON")
+        try:
+            return _sewn.convert(data, self.body.kind)
+        except ValueError as err:
+            raise HTTPError(422, f"body: {err}")
+
+    def _answer(self, value):
+        if _is_response(value):
+            return value
+        nothing = value is None and (not self.declared or self.returns is None)
+        # The server writes containers and data classes as JSON itself.
+        ready = isinstance(value, (dict, list, tuple, bytes)) or is_dataclass(value)
+        if nothing or ready or (self.text and isinstance(value, str)):
+            return {"status": self.status, "body": value}
+        headers = {"Content-Type": "application/json"}
+        return {"status": self.status, "body": json.dumps(value), "headers": headers}
+
+
+def _show(kind):
+    return kind.__name__ if isinstance(kind, type) else str(kind)
+
+
+def _read(place, param, text):
+    try:
+        return _sewn.parse(text, param.kind)
+    except ValueError as err:
+        raise HTTPError(422, f"{place}: {param.name}: {err}")
+
+
+def _failure(text):
+    schema = {
+        "type": "object",
+        "properties": {"error": {"type": "string"}},
+        "required": ["error"],
+    }
+    return {"description": text, "content": {"application/json": {"schema": schema}}}
+
+
+class App:
+    def __init__(self, title="API", version="0.1.0", docs=True):
+        self.title = title
+        self.version = version
+        self.docs = docs
+        self.routes = []
+        # Routes are grouped by method and length, so most of them are never compared.
+        self._groups = {}
+        self._document = None
+
+    def route(self, method, path, *, status=200, summary=None, tags=None):
+        def register(handler):
+            route = _Route(method, path, handler, status, summary, tags)
+            self.routes.append(route)
+            self._groups.setdefault((method, len(route.parts)), []).append(route)
+            self._document = None
+            return handler
+        return register
+
+    def get(self, path, **options):
+        return self.route("GET", path, **options)
+
+    def post(self, path, **options):
+        return self.route("POST", path, **options)
+
+    def put(self, path, **options):
+        return self.route("PUT", path, **options)
+
+    def patch(self, path, **options):
+        return self.route("PATCH", path, **options)
+
+    def delete(self, path, **options):
+        return self.route("DELETE", path, **options)
+
+    def _match(self, method, parts):
+        for route in self._groups.get((method, len(parts)), []):
+            params = {}
+            found = True
+            for i in range(len(parts)):
+                name = route.parts[i]
+                if _is_param(name):
+                    params[name[1:-1]] = parts[i]
+                elif name != parts[i]:
+                    found = False
+                    break
+            if found:
+                return route, params
+        return None, None
+
+    async def handle(self, req):
+        parts = _split(req["path"])
+        route, params = self._match(req["method"], parts)
+        if route is None:
+            page = self._page(req["path"]) if self.docs and req["method"] == "GET" else None
+            if page is not None:
+                return page
+            for method in _METHODS:
+                if self._match(method, parts)[0] is not None:
+                    return {"status": 405, "body": {"error": "method not allowed"}}
+            return {"status": 404, "body": {"error": "not found"}}
+        req["params"] = params
+        try:
+            return await route.call(req)
+        except HTTPError as err:
+            return {"status": err.status, "body": {"error": str(err)}}
+
+    def openapi(self):
+        """Describes the routes as an OpenAPI 3.1 document."""
+        types = []
+        for route in self.routes:
+            types.extend(route.types())
+        schemas, classes = _sewn.schemas(types)
+        paths = {}
+        names = {}
+        used = 0
+        for route in self.routes:
+            count = names.get(route.name, 0) + 1
+            names[route.name] = count
+            end = used + len(route.types())
+            name = route.name if count == 1 else f"{route.name}_{count}"
+            operation = route.describe(name, schemas[used:end])
+            used = end
+            # The first of two equal routes answers, so it is the one to describe.
+            path = paths.setdefault("/" + "/".join(route.parts), {})
+            path.setdefault(route.method.lower(), operation)
+        return {
+            "openapi": "3.1.0",
+            "info": {"title": self.title, "version": self.version},
+            "paths": paths,
+            "components": {"schemas": classes},
+        }
+
+    def _page(self, path):
+        """Answers with the description of the API, or returns None."""
+        if path == "/openapi.json":
+            if self._document is None:
+                self._document = json.dumps(self.openapi())
+            return {"body": self._document, "headers": {"Content-Type": "application/json"}}
+        if path == "/docs":
+            title = self.title.replace("&", "&amp;").replace("<", "&lt;")
+            page = _DOCS.replace("TITLE", title)
+            return {"body": page, "headers": {"Content-Type": "text/html; charset=utf-8"}}
+        return None
+
+    def run(self, port=8080, host="127.0.0.1", workers=0, grace=10):
+        """Returns after SIGTERM or Ctrl-C, when the started requests are answered."""
+        # Types that JSON cannot hold are reported now and not to the first client.
+        self._document = json.dumps(self.openapi())
+        http.serve(self.handle, port, host, workers, grace)

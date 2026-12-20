@@ -1,0 +1,10 @@
+class Account:
+    def __init__(self, owner):
+        self.owner: str = owner
+
+
+def read():
+    return 5
+
+
+Account(read())

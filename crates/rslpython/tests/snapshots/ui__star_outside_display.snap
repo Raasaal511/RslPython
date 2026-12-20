@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0101] Error: can't use starred expression here
+   ╭─[ star_outside_display.rspy:2:9 ]
+   │
+ 2 │ value = *items
+   │         ───┬──  
+   │            ╰──── can't use starred expression here
+───╯

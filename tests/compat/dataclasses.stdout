@@ -1,0 +1,8 @@
+User(name='Ann', age=18, tags=[]) True Ann (18)
+False []
+Admin(name='Bob', age=40, tags=[], level=3)
+{'name': 'Ann', 'age': 18, 'tags': ['new']} User(name='Ann', age=20, tags=['new'])
+[Point(x=1, y=2), Point(x=1, y=5), Point(x=2, y=0)]
+FrozenInstanceError cannot assign to field 'x'
+mutable default <class 'list'> for field items is not allowed: use default_factory
+missing

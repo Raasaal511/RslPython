@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0203] Error: argument 2 of `User` expects `int`, found `str`
+    ╭─[ dataclass_argument.rspy:10:17 ]
+    │
+ 10 │ User("Ann", age="5")
+    │                 ─┬─  
+    │                  ╰─── argument 2 of `User` expects `int`, found `str`
+────╯

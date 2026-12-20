@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0202] Error: cannot assign `list[int]` to annotated name `rest: list[str]`
+   ╭─[ star_type_mismatch.rspy:3:13 ]
+   │
+ 3 │     first, *rest = items
+   │             ──┬─  
+   │               ╰─── cannot assign `list[int]` to annotated name `rest: list[str]`
+───╯

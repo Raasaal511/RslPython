@@ -1,0 +1,161 @@
+"""Reads `.env` files, with the names of the package python-dotenv.
+
+import dotenv
+
+dotenv.load_dotenv()
+values = dotenv.dotenv_values(".env")
+
+Errors name the file and the line but never show the text of the line, because it may be a secret.
+"""
+
+import fs
+import os
+
+_NAME_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-"
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"'}
+
+
+def _fail(path, line, why):
+    return ValueError(f"{path}: line {line}: {why}")
+
+
+def _lookup(name, values, prefer_file):
+    if prefer_file:
+        if name in values:
+            return values[name]
+        return os.environ.get(name, "")
+    if name in os.environ:
+        return os.environ[name]
+    return values.get(name, "")
+
+
+def _expand(text, values, prefer_file):
+    out = ""
+    i = 0
+    n = len(text)
+    while i < n:
+        end = i + text[i:].find("}") if text[i : i + 2] == "${" and "}" in text[i:] else -1
+        if end < 0:
+            out += text[i]
+            i += 1
+            continue
+        inner = text[i + 2 : end]
+        name, found, fallback = inner.partition(":-")
+        found_value = _lookup(name, values, prefer_file)
+        out += found_value if found_value != "" or not found else fallback
+        i = end + 1
+    return out
+
+
+def _skip_blanks(text, i):
+    while i < len(text) and text[i] in " \t":
+        i += 1
+    return i
+
+
+def _end_of_line(text, i):
+    end = text[i:].find("\n")
+    return len(text) if end < 0 else i + end
+
+
+def _double_quoted(text, i):
+    # Returns the raw text with escapes resolved, and the index after the closing quote, or -1.
+    out = ""
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            return out, i + 1
+        if c == "\\" and i + 1 < n and text[i + 1] in _ESCAPES:
+            out += _ESCAPES[text[i + 1]]
+            i += 2
+        else:
+            out += c
+            i += 1
+    return "", -1
+
+
+def _line_of(text, i):
+    return text[:i].count("\n") + 1
+
+
+def _unquoted(text, i, values, prefer_file):
+    # Returns the value up to the end of the line, without a comment, and the end of the line.
+    eol = _end_of_line(text, i)
+    raw = text[i:eol]
+    cut = 0 if raw.startswith("#") else -1
+    for mark in (" #", "\t#"):
+        at = raw.find(mark)
+        if at >= 0 and (cut < 0 or at < cut):
+            cut = at
+    if cut >= 0:
+        raw = raw[:cut]
+    return _expand(raw.rstrip(), values, prefer_file), eol
+
+
+def _parse(text, path, prefer_file):
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    text = text.replace("\r\n", "\n")
+    values = {}
+    n = len(text)
+    i = 0
+    while i < n:
+        i = _skip_blanks(text, i)
+        if i >= n:
+            break
+        if text[i] == "\n":
+            i += 1
+            continue
+        if text[i] == "#":
+            i = _end_of_line(text, i)
+            continue
+        line = _line_of(text, i)
+        if text[i : i + 7] in ("export ", "export\t"):
+            i = _skip_blanks(text, i + 7)
+        equals = text[i : _end_of_line(text, i)].find("=")
+        if equals < 0:
+            raise _fail(path, line, "expected NAME=value")
+        key = text[i : i + equals].rstrip()
+        if key == "" or any(c not in _NAME_CHARS for c in key):
+            raise _fail(path, line, "invalid variable name")
+        i = _skip_blanks(text, i + equals + 1)
+        quoted = i < n and text[i] in "'\""
+        if quoted and text[i] == "'":
+            close = text[i + 1 :].find("'")
+            if close < 0:
+                raise _fail(path, line, "unterminated quote")
+            close += i + 1
+            value = text[i + 1 : close]
+            i = close + 1
+        elif quoted:
+            raw, after = _double_quoted(text, i + 1)
+            if after < 0:
+                raise _fail(path, line, "unterminated quote")
+            value = _expand(raw, values, prefer_file)
+            i = after
+        else:
+            value, i = _unquoted(text, i, values, prefer_file)
+        values[key] = value
+        # Only a comment or the end of the line may follow a quoted value.
+        i = _skip_blanks(text, i)
+        if i < n and text[i] == "#":
+            i = _end_of_line(text, i)
+        if i < n and text[i] != "\n":
+            raise _fail(path, line, "unexpected text after the value")
+    return values
+
+
+def dotenv_values(path=".env"):
+    if not fs.exists(path):
+        return {}
+    return _parse(fs.read(path), path, True)
+
+
+def load_dotenv(path=".env", override=False):
+    if not fs.exists(path):
+        return False
+    for key, value in _parse(fs.read(path), path, override).items():
+        if override or key not in os.environ:
+            os.environ[key] = value
+    return True

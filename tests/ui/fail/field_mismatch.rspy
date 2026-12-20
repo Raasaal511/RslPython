@@ -1,0 +1,6 @@
+class Account:
+    balance: int = 0
+
+
+account: Account = Account()
+account.balance = "ten"

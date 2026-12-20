@@ -1,0 +1,3509 @@
+x is 5
+1|002.2
+   ab|cd   |ef|
+   7|7   |3.14|
+Ab
+'\xe9\n' 'é\n' é
+
+named n named m
+{'a': 1} [1] [1, '2']
+mod '%s'
+50% %
+%|%%
+12 1 2
+ff FF 10 0xff 0XFF 0o10 0o0
+-ff -10 +ff  ff
+0x0ff|0|0|+0|
+1.500000 1.500000 1.234568e+04 1.000000E-04 1e+20 1E-05
+2 0.2 2.67 0
++1.500000  1.500000 -2.50e+00
+-000001.50|-1.50     |-000000005|-5        |
+-0005|+0005|5    |00005|
+   ab|    A|000ff|
+1.00000 100. 1.500000 1. 1.e+00 1.500000e+00
+0.00000 1.50000 0 1e-05 1e+02
+3 -3 1000000000000000000000000000000 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+1000000000000000019884624838656.000000 1.000000e+30 1e+30
+c9f2c9cd04674edea40000000 1447626234640431647336510000000000 C9F2C9CD04674EDEA40000000
+1000000000000000000000000000000 1000000000000000000000000000000   100|
+    3|ab    ||
+a   |a   |abcdef|
+|1|003|
+ 1.235e+04|
+1 2 3.000000 1.500000
+A|B    |C|
+1000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864043704443832883878176942523235360430575644792184786706982848387200926575803737830233794788090059368953234970799945081119038967640880074652742780142494579258788820056842838115669472196386865459400540160.000|inf|nan|-inf
+00inf|-0inf|+nan|+inf|INF|-INF|NAN
+nan|-0.000000
+-000ff|-0x000ff|-00000000000000000ff|
+'\xe9'|'\U0001f600\u0100'|[1, '\xe9']
+       '\x|'\xe9'|
+é 😀 None None
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1000000000000000000000000000000'
+'1000000000000000000000000000000'
+'3'
+'3'
+'0'
+'0'
+'100000000000000000000'
+'100000000000000000000'
+'0'
+'0'
+OverflowError cannot convert float infinity to integer
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+ValueError cannot convert float NaN to integer
+'1'
+'1'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not bytes
+TypeError not enough arguments for format string
+TypeError %d format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %d format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1000000000000000000000000000000'
+'1000000000000000000000000000000'
+'3'
+'3'
+'0'
+'0'
+'100000000000000000000'
+'100000000000000000000'
+'0'
+'0'
+OverflowError cannot convert float infinity to integer
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+ValueError cannot convert float NaN to integer
+'1'
+'1'
+TypeError %i format: a real number is required, not str
+TypeError %i format: a real number is required, not str
+TypeError %i format: a real number is required, not str
+TypeError %i format: a real number is required, not str
+TypeError %i format: a real number is required, not str
+TypeError %i format: a real number is required, not str
+TypeError %i format: a real number is required, not NoneType
+TypeError %i format: a real number is required, not NoneType
+TypeError %i format: a real number is required, not list
+TypeError %i format: a real number is required, not list
+TypeError %i format: a real number is required, not dict
+TypeError %i format: a real number is required, not dict
+TypeError %i format: a real number is required, not bytes
+TypeError %i format: a real number is required, not bytes
+TypeError not enough arguments for format string
+TypeError %i format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %i format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1000000000000000000000000000000'
+'1000000000000000000000000000000'
+'3'
+'3'
+'0'
+'0'
+'100000000000000000000'
+'100000000000000000000'
+'0'
+'0'
+OverflowError cannot convert float infinity to integer
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+ValueError cannot convert float NaN to integer
+'1'
+'1'
+TypeError %u format: a real number is required, not str
+TypeError %u format: a real number is required, not str
+TypeError %u format: a real number is required, not str
+TypeError %u format: a real number is required, not str
+TypeError %u format: a real number is required, not str
+TypeError %u format: a real number is required, not str
+TypeError %u format: a real number is required, not NoneType
+TypeError %u format: a real number is required, not NoneType
+TypeError %u format: a real number is required, not list
+TypeError %u format: a real number is required, not list
+TypeError %u format: a real number is required, not dict
+TypeError %u format: a real number is required, not dict
+TypeError %u format: a real number is required, not bytes
+TypeError %u format: a real number is required, not bytes
+TypeError not enough arguments for format string
+TypeError %u format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %u format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'ff'
+'ff'
+'c9f2c9cd04674edea40000000'
+'c9f2c9cd04674edea40000000'
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+'1'
+'1'
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not NoneType
+TypeError %x format: an integer is required, not NoneType
+TypeError %x format: an integer is required, not list
+TypeError %x format: an integer is required, not list
+TypeError %x format: an integer is required, not dict
+TypeError %x format: an integer is required, not dict
+TypeError %x format: an integer is required, not bytes
+TypeError %x format: an integer is required, not bytes
+TypeError not enough arguments for format string
+TypeError %x format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %x format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'FF'
+'FF'
+'C9F2C9CD04674EDEA40000000'
+'C9F2C9CD04674EDEA40000000'
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+TypeError %X format: an integer is required, not float
+'1'
+'1'
+TypeError %X format: an integer is required, not str
+TypeError %X format: an integer is required, not str
+TypeError %X format: an integer is required, not str
+TypeError %X format: an integer is required, not str
+TypeError %X format: an integer is required, not str
+TypeError %X format: an integer is required, not str
+TypeError %X format: an integer is required, not NoneType
+TypeError %X format: an integer is required, not NoneType
+TypeError %X format: an integer is required, not list
+TypeError %X format: an integer is required, not list
+TypeError %X format: an integer is required, not dict
+TypeError %X format: an integer is required, not dict
+TypeError %X format: an integer is required, not bytes
+TypeError %X format: an integer is required, not bytes
+TypeError not enough arguments for format string
+TypeError %X format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %X format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'377'
+'377'
+'1447626234640431647336510000000000'
+'1447626234640431647336510000000000'
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+'1'
+'1'
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not NoneType
+TypeError %o format: an integer is required, not NoneType
+TypeError %o format: an integer is required, not list
+TypeError %o format: an integer is required, not list
+TypeError %o format: an integer is required, not dict
+TypeError %o format: an integer is required, not dict
+TypeError %o format: an integer is required, not bytes
+TypeError %o format: an integer is required, not bytes
+TypeError not enough arguments for format string
+TypeError %o format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %o format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0.000000e+00'
+'0.000000e+00'
+'-1.000000e+00'
+'-1.000000e+00'
+'5.000000e+00'
+'5.000000e+00'
+'2.550000e+02'
+'2.550000e+02'
+'1.000000e+30'
+'1.000000e+30'
+'3.500000e+00'
+'3.500000e+00'
+'-0.000000e+00'
+'-0.000000e+00'
+'1.000000e+20'
+'1.000000e+20'
+'1.000000e-05'
+'1.000000e-05'
+'inf'
+'inf'
+'nan'
+'nan'
+'1.000000e+00'
+'1.000000e+00'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0.000000E+00'
+'0.000000E+00'
+'-1.000000E+00'
+'-1.000000E+00'
+'5.000000E+00'
+'5.000000E+00'
+'2.550000E+02'
+'2.550000E+02'
+'1.000000E+30'
+'1.000000E+30'
+'3.500000E+00'
+'3.500000E+00'
+'-0.000000E+00'
+'-0.000000E+00'
+'1.000000E+20'
+'1.000000E+20'
+'1.000000E-05'
+'1.000000E-05'
+'INF'
+'INF'
+'NAN'
+'NAN'
+'1.000000E+00'
+'1.000000E+00'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0.000000'
+'0.000000'
+'-1.000000'
+'-1.000000'
+'5.000000'
+'5.000000'
+'255.000000'
+'255.000000'
+'1000000000000000019884624838656.000000'
+'1000000000000000019884624838656.000000'
+'3.500000'
+'3.500000'
+'-0.000000'
+'-0.000000'
+'100000000000000000000.000000'
+'100000000000000000000.000000'
+'0.000010'
+'0.000010'
+'inf'
+'inf'
+'nan'
+'nan'
+'1.000000'
+'1.000000'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0.000000'
+'0.000000'
+'-1.000000'
+'-1.000000'
+'5.000000'
+'5.000000'
+'255.000000'
+'255.000000'
+'1000000000000000019884624838656.000000'
+'1000000000000000019884624838656.000000'
+'3.500000'
+'3.500000'
+'-0.000000'
+'-0.000000'
+'100000000000000000000.000000'
+'100000000000000000000.000000'
+'0.000010'
+'0.000010'
+'INF'
+'INF'
+'NAN'
+'NAN'
+'1.000000'
+'1.000000'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1e+30'
+'1e+30'
+'3.5'
+'3.5'
+'-0'
+'-0'
+'1e+20'
+'1e+20'
+'1e-05'
+'1e-05'
+'inf'
+'inf'
+'nan'
+'nan'
+'1'
+'1'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1E+30'
+'1E+30'
+'3.5'
+'3.5'
+'-0'
+'-0'
+'1E+20'
+'1E+20'
+'1E-05'
+'1E-05'
+'INF'
+'INF'
+'NAN'
+'NAN'
+'1'
+'1'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'\x00'
+'\x00'
+OverflowError %c arg not in range(0x110000)
+OverflowError %c arg not in range(0x110000)
+'\x05'
+'\x05'
+'ÿ'
+'ÿ'
+OverflowError %c arg not in range(0x110000)
+OverflowError %c arg not in range(0x110000)
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+'\x01'
+'\x01'
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+'é'
+'é'
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError not enough arguments for format string
+TypeError %c requires int or char
+TypeError not all arguments converted during string formatting
+TypeError %c requires int or char
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1000000000000000000000000000000'
+'1000000000000000000000000000000'
+'3.5'
+'3.5'
+'-0.0'
+'-0.0'
+'1e+20'
+'1e+20'
+'1e-05'
+'1e-05'
+'inf'
+'inf'
+'nan'
+'nan'
+'True'
+'True'
+"'abc'"
+"'abc'"
+"''"
+"''"
+"'é'"
+"'é'"
+'None'
+'None'
+'[1, 2]'
+'[1, 2]'
+"{'a': 1}"
+"{'a': 1}"
+"b'ab'"
+"b'ab'"
+TypeError not enough arguments for format string
+'()'
+TypeError not all arguments converted during string formatting
+'(1, 2)'
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1000000000000000000000000000000'
+'1000000000000000000000000000000'
+'3.5'
+'3.5'
+'-0.0'
+'-0.0'
+'1e+20'
+'1e+20'
+'1e-05'
+'1e-05'
+'inf'
+'inf'
+'nan'
+'nan'
+'True'
+'True'
+'abc'
+'abc'
+''
+''
+'é'
+'é'
+'None'
+'None'
+'[1, 2]'
+'[1, 2]'
+"{'a': 1}"
+"{'a': 1}"
+"b'ab'"
+"b'ab'"
+TypeError not enough arguments for format string
+'()'
+TypeError not all arguments converted during string formatting
+'(1, 2)'
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1000000000000000000000000000000'
+'1000000000000000000000000000000'
+'3.5'
+'3.5'
+'-0.0'
+'-0.0'
+'1e+20'
+'1e+20'
+'1e-05'
+'1e-05'
+'inf'
+'inf'
+'nan'
+'nan'
+'True'
+'True'
+"'abc'"
+"'abc'"
+"''"
+"''"
+"'\\xe9'"
+"'\\xe9'"
+'None'
+'None'
+'[1, 2]'
+'[1, 2]'
+"{'a': 1}"
+"{'a': 1}"
+"b'ab'"
+"b'ab'"
+TypeError not enough arguments for format string
+'()'
+TypeError not all arguments converted during string formatting
+'(1, 2)'
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1000000000000000000000000000000'
+'1000000000000000000000000000000'
+'3'
+'3'
+'0'
+'0'
+'100000000000000000000'
+'100000000000000000000'
+'0'
+'0'
+OverflowError cannot convert float infinity to integer
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+ValueError cannot convert float NaN to integer
+'1'
+'1'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not bytes
+TypeError not enough arguments for format string
+TypeError %d format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %d format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'000'
+'000'
+'-001'
+'-001'
+'005'
+'005'
+'0ff'
+'0ff'
+'c9f2c9cd04674edea40000000'
+'c9f2c9cd04674edea40000000'
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+'001'
+'001'
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not NoneType
+TypeError %x format: an integer is required, not NoneType
+TypeError %x format: an integer is required, not list
+TypeError %x format: an integer is required, not list
+TypeError %x format: an integer is required, not dict
+TypeError %x format: an integer is required, not dict
+TypeError %x format: an integer is required, not bytes
+TypeError %x format: an integer is required, not bytes
+TypeError not enough arguments for format string
+TypeError %x format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %x format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0e+00'
+'0e+00'
+'-1e+00'
+'-1e+00'
+'5e+00'
+'5e+00'
+'3e+02'
+'3e+02'
+'1e+30'
+'1e+30'
+'4e+00'
+'4e+00'
+'-0e+00'
+'-0e+00'
+'1e+20'
+'1e+20'
+'1e-05'
+'1e-05'
+'inf'
+'inf'
+'nan'
+'nan'
+'1e+00'
+'1e+00'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0.000'
+'0.000'
+'-1.000'
+'-1.000'
+'5.000'
+'5.000'
+'255.000'
+'255.000'
+'1000000000000000019884624838656.000'
+'1000000000000000019884624838656.000'
+'3.500'
+'3.500'
+'-0.000'
+'-0.000'
+'100000000000000000000.000'
+'100000000000000000000.000'
+'0.000'
+'0.000'
+'inf'
+'inf'
+'nan'
+'nan'
+'1.000'
+'1.000'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'3e+02'
+'3e+02'
+'1e+30'
+'1e+30'
+'4'
+'4'
+'-0'
+'-0'
+'1e+20'
+'1e+20'
+'1e-05'
+'1e-05'
+'inf'
+'inf'
+'nan'
+'nan'
+'1'
+'1'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0.00    |'
+'0.00    |'
+'-1.00   |'
+'-1.00   |'
+'5.00    |'
+'5.00    |'
+'255.00  |'
+'255.00  |'
+'1000000000000000019884624838656.00|'
+'1000000000000000019884624838656.00|'
+'3.50    |'
+'3.50    |'
+'-0.00   |'
+'-0.00   |'
+'100000000000000000000.00|'
+'100000000000000000000.00|'
+'0.00    |'
+'0.00    |'
+'inf     |'
+'inf     |'
+'nan     |'
+'nan     |'
+'1.00    |'
+'1.00    |'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'+0000'
+'+0000'
+'-0001'
+'-0001'
+'+0005'
+'+0005'
+'+0255'
+'+0255'
+'+1000000000000000000000000000000'
+'+1000000000000000000000000000000'
+'+0003'
+'+0003'
+'+0000'
+'+0000'
+'+100000000000000000000'
+'+100000000000000000000'
+'+0000'
+'+0000'
+OverflowError cannot convert float infinity to integer
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+ValueError cannot convert float NaN to integer
+'+0001'
+'+0001'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not bytes
+TypeError not enough arguments for format string
+TypeError %d format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %d format: a real number is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'    0'
+'    0'
+'   -1'
+'   -1'
+'    5'
+'    5'
+'   ff'
+'   ff'
+' c9f2c9cd04674edea40000000'
+' c9f2c9cd04674edea40000000'
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+'    1'
+'    1'
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not NoneType
+TypeError %x format: an integer is required, not NoneType
+TypeError %x format: an integer is required, not list
+TypeError %x format: an integer is required, not list
+TypeError %x format: an integer is required, not dict
+TypeError %x format: an integer is required, not dict
+TypeError %x format: an integer is required, not bytes
+TypeError %x format: an integer is required, not bytes
+TypeError not enough arguments for format string
+TypeError %x format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %x format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'     0o0'
+'     0o0'
+'    -0o1'
+'    -0o1'
+'     0o5'
+'     0o5'
+'   0o377'
+'   0o377'
+'0o1447626234640431647336510000000000'
+'0o1447626234640431647336510000000000'
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+TypeError %o format: an integer is required, not float
+'     0o1'
+'     0o1'
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not str
+TypeError %o format: an integer is required, not NoneType
+TypeError %o format: an integer is required, not NoneType
+TypeError %o format: an integer is required, not list
+TypeError %o format: an integer is required, not list
+TypeError %o format: an integer is required, not dict
+TypeError %o format: an integer is required, not dict
+TypeError %o format: an integer is required, not bytes
+TypeError %o format: an integer is required, not bytes
+TypeError not enough arguments for format string
+TypeError %o format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %o format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0x0     |'
+'0x0     |'
+'-0x1    |'
+'-0x1    |'
+'0x5     |'
+'0x5     |'
+'0xff    |'
+'0xff    |'
+'0xc9f2c9cd04674edea40000000|'
+'0xc9f2c9cd04674edea40000000|'
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+TypeError %x format: an integer is required, not float
+'0x1     |'
+'0x1     |'
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not str
+TypeError %x format: an integer is required, not NoneType
+TypeError %x format: an integer is required, not NoneType
+TypeError %x format: an integer is required, not list
+TypeError %x format: an integer is required, not list
+TypeError %x format: an integer is required, not dict
+TypeError %x format: an integer is required, not dict
+TypeError %x format: an integer is required, not bytes
+TypeError %x format: an integer is required, not bytes
+TypeError not enough arguments for format string
+TypeError %x format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError %x format: an integer is required, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'0000.000'
+'0000.000'
+'-001.000'
+'-001.000'
+'0005.000'
+'0005.000'
+'0255.000'
+'0255.000'
+'1000000000000000019884624838656.000'
+'1000000000000000019884624838656.000'
+'0003.500'
+'0003.500'
+'-000.000'
+'-000.000'
+'100000000000000000000.000'
+'100000000000000000000.000'
+'0000.000'
+'0000.000'
+'00000inf'
+'00000inf'
+'00000nan'
+'00000nan'
+'0001.000'
+'0001.000'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+' 0.000e+00'
+' 0.000e+00'
+'-1.000e+00'
+'-1.000e+00'
+' 5.000e+00'
+' 5.000e+00'
+' 2.550e+02'
+' 2.550e+02'
+' 1.000e+30'
+' 1.000e+30'
+' 3.500e+00'
+' 3.500e+00'
+'-0.000e+00'
+'-0.000e+00'
+' 1.000e+20'
+' 1.000e+20'
+' 1.000e-05'
+' 1.000e-05'
+' 0000inf'
+' 0000inf'
+' 0000nan'
+' 0000nan'
+' 1.000e+00'
+' 1.000e+00'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+'+0    |'
+'+0    |'
+'-1    |'
+'-1    |'
+'+5    |'
+'+5    |'
+'+3e+02|'
+'+3e+02|'
+'+1e+30|'
+'+1e+30|'
+'+4    |'
+'+4    |'
+'-0    |'
+'-0    |'
+'+1e+20|'
+'+1e+20|'
+'+1e-05|'
+'+1e-05|'
+'+inf  |'
+'+inf  |'
+'+nan  |'
+'+nan  |'
+'+1    |'
+'+1    |'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not bytes
+TypeError not enough arguments for format string
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError must be real number, not tuple
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+TypeError not enough arguments for format string
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character '%' (0x25) at index 2
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+TypeError not enough arguments for format string
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 1
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+TypeError not enough arguments for format string
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 2
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+TypeError not enough arguments for format string
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError unsupported format character 'y' (0x79) at index 3
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+'1'
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+'1'
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+KeyError ''
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+ValueError incomplete format key
+TypeError format requires a mapping
+ValueError incomplete format key
+TypeError format requires a mapping
+ValueError incomplete format key
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+ValueError incomplete format
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+'1 2'
+TypeError not enough arguments for format string
+'1 2'
+TypeError not all arguments converted during string formatting
+'0'
+'0'
+'-1'
+'-1'
+'5'
+'5'
+'255'
+'255'
+'1000000000000000000000000000000'
+'1000000000000000000000000000000'
+'3.5'
+'3.5'
+'-0.0'
+'-0.0'
+'1e+20'
+'1e+20'
+'1e-05'
+'1e-05'
+'inf'
+'inf'
+'nan'
+'nan'
+'True'
+'True'
+'abc'
+'abc'
+''
+''
+'é'
+'é'
+'None'
+'None'
+'[1, 2]'
+'[1, 2]'
+"{'a': 1}"
+"{'a': 1}"
+"b'ab'"
+"b'ab'"
+TypeError not enough arguments for format string
+'()'
+TypeError not all arguments converted during string formatting
+'(1, 2)'
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError not enough arguments for format string
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+"{'a': 1}|1"
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError not enough arguments for format string
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError not enough arguments for format string
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+KeyError 'b'
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+'1|1'
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+'2'
+TypeError * wants int
+'2'
+TypeError not all arguments converted during string formatting
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+'2'
+TypeError * wants int
+'2'
+TypeError not all arguments converted during string formatting
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+'2|'
+TypeError * wants int
+'2|'
+TypeError not all arguments converted during string formatting
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+'2'
+TypeError * wants int
+'2'
+TypeError not all arguments converted during string formatting
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError list indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError not enough arguments for format string
+TypeError format requires a mapping
+TypeError byte indices must be integers or slices, not str
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError format requires a mapping
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+'\x02'
+TypeError * wants int
+'\x02'
+TypeError not all arguments converted during string formatting
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+TypeError not enough arguments for format string
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError unsupported format character '$' (0x24) at index 2
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+TypeError not enough arguments for format string
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+'%0'
+'%0'
+'%-1'
+'%-1'
+'%5'
+'%5'
+'%255'
+'%255'
+'%1000000000000000000000000000000'
+'%1000000000000000000000000000000'
+'%3.5'
+'%3.5'
+'%-0.0'
+'%-0.0'
+'%1e+20'
+'%1e+20'
+'%1e-05'
+'%1e-05'
+'%inf'
+'%inf'
+'%nan'
+'%nan'
+'%True'
+'%True'
+'%abc'
+'%abc'
+'%'
+'%'
+'%é'
+'%é'
+'%None'
+'%None'
+'%[1, 2]'
+'%[1, 2]'
+"%{'a': 1}"
+"%{'a': 1}"
+"%b'ab'"
+"%b'ab'"
+TypeError not enough arguments for format string
+'%()'
+TypeError not all arguments converted during string formatting
+'%(1, 2)'
+TypeError not all arguments converted during string formatting
+TypeError not all arguments converted during string formatting
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError incomplete format
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError width too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+ValueError precision too big
+'   0'
+'  -1'
+'   5'
+' 255'
+'1000000000000000000000000000000'
+'   3'
+'   0'
+'100000000000000000000'
+'   0'
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+'   1'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not tuple
+TypeError %d format: a real number is required, not tuple
+'0   |'
+'-1  |'
+'5   |'
+'255 |'
+'1000000000000000000000000000000|'
+'3   |'
+'0   |'
+'100000000000000000000|'
+'0   |'
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+'1   |'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not tuple
+TypeError %d format: a real number is required, not tuple
+'0   '
+'-1  '
+'5   '
+'255 '
+'1000000000000000000000000000000'
+'3   '
+'0   '
+'100000000000000000000'
+'0   '
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+'1   '
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not tuple
+TypeError %d format: a real number is required, not tuple
+'0.00'
+'-1.00'
+'5.00'
+'255.00'
+'1000000000000000019884624838656.00'
+'3.50'
+'-0.00'
+'100000000000000000000.00'
+'0.00'
+'inf'
+'nan'
+'1.00'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not tuple
+TypeError must be real number, not tuple
+'0'
+'-1'
+'5'
+'255'
+'1000000000000000019884624838656'
+'4'
+'-0'
+'100000000000000000000'
+'0'
+'inf'
+'nan'
+'1'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not tuple
+TypeError must be real number, not tuple
+'    0.00'
+'   -1.00'
+'    5.00'
+'  255.00'
+'1000000000000000019884624838656.00'
+'    3.50'
+'   -0.00'
+'100000000000000000000.00'
+'    0.00'
+'     inf'
+'     nan'
+'    1.00'
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not tuple
+TypeError must be real number, not tuple
+'0       '
+'-1      '
+'5       '
+'255     '
+'1000000000000000019884624838656'
+'4       '
+'-0      '
+'100000000000000000000'
+'0       '
+'inf     '
+'nan     '
+'1       '
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not str
+TypeError must be real number, not NoneType
+TypeError must be real number, not list
+TypeError must be real number, not dict
+TypeError must be real number, not bytes
+TypeError must be real number, not tuple
+TypeError must be real number, not tuple
+'   0'
+'  -1'
+'   5'
+' 255'
+'1000000000000000000000000000000'
+' 3.5'
+'-0.0'
+'1e+20'
+'1e-05'
+' inf'
+' nan'
+'True'
+' abc'
+'    '
+'   é'
+'None'
+'[1, 2]'
+"{'a': 1}"
+"b'ab'"
+'  ()'
+'(1, 2)'
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+'0'
+'-1'
+'5'
+'255'
+'1000000000000000000000000000000'
+'3'
+'0'
+'100000000000000000000'
+'0'
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+'1'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not tuple
+TypeError %d format: a real number is required, not tuple
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+'000'
+'-001'
+'005'
+'255'
+'1000000000000000000000000000000'
+'003'
+'000'
+'100000000000000000000'
+'000'
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+'001'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not tuple
+TypeError %d format: a real number is required, not tuple
+'  \x00'
+OverflowError %c arg not in range(0x110000)
+'  \x05'
+'  ÿ'
+OverflowError %c arg not in range(0x110000)
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+'  \x01'
+TypeError %c requires int or char
+TypeError %c requires int or char
+'  é'
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+TypeError %c requires int or char
+'00000'
+'-0001'
+'00005'
+'00255'
+'1000000000000000000000000000000'
+'00003'
+'00000'
+'100000000000000000000'
+'00000'
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+'00001'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not tuple
+TypeError %d format: a real number is required, not tuple
+'  4 0'
+'  4 -1'
+'  4 5'
+'  4 255'
+'  4 1000000000000000000000000000000'
+'  4 3'
+'  4 0'
+'  4 100000000000000000000'
+'  4 0'
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+'  4 1'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not tuple
+TypeError %d format: a real number is required, not tuple
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C int
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+OverflowError Python int too large to convert to C ssize_t
+'0'
+'-1'
+'5'
+'255'
+'1000000000000000000000000000000'
+'3'
+'0'
+'100000000000000000000'
+'0'
+OverflowError cannot convert float infinity to integer
+ValueError cannot convert float NaN to integer
+'1'
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not str
+TypeError %d format: a real number is required, not NoneType
+TypeError %d format: a real number is required, not list
+TypeError %d format: a real number is required, not dict
+TypeError %d format: a real number is required, not bytes
+TypeError %d format: a real number is required, not tuple
+TypeError %d format: a real number is required, not tuple
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+OverflowError Python int too large to convert to C ssize_t
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError * wants int
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+'3 0'
+KeyError 'b'
+'3 -1'
+KeyError 'b'
+'3 5'
+KeyError 'b'
+'3 255'
+KeyError 'b'
+'3 1000000000000000000000000000000'
+KeyError 'b'
+'3 3.5'
+KeyError 'b'
+'3 -0.0'
+KeyError 'b'
+'3 1e+20'
+KeyError 'b'
+'3 1e-05'
+KeyError 'b'
+'3 inf'
+KeyError 'b'
+'3 nan'
+KeyError 'b'
+'3 True'
+KeyError 'b'
+"3 'abc'"
+KeyError 'b'
+"3 ''"
+KeyError 'b'
+"3 'é'"
+KeyError 'b'
+'3 None'
+KeyError 'b'
+'3 [1, 2]'
+KeyError 'b'
+"3 {'a': 1}"
+KeyError 'b'
+"3 b'ab'"
+KeyError 'b'
+'3 ()'
+KeyError 'b'
+'3 (1, 2)'
+KeyError 'b'
+"{'a': 3, 'b': 0}|3"
+"{'a': 0}|0"
+"{'a': 3, 'b': -1}|3"
+"{'a': -1}|-1"
+"{'a': 3, 'b': 5}|3"
+"{'a': 5}|5"
+"{'a': 3, 'b': 255}|3"
+"{'a': 255}|255"
+"{'a': 3, 'b': 1000000000000000000000000000000}|3"
+"{'a': 1000000000000000000000000000000}|1000000000000000000000000000000"
+"{'a': 3, 'b': 3.5}|3"
+"{'a': 3.5}|3.5"
+"{'a': 3, 'b': -0.0}|3"
+"{'a': -0.0}|-0.0"
+"{'a': 3, 'b': 1e+20}|3"
+"{'a': 1e+20}|1e+20"
+"{'a': 3, 'b': 1e-05}|3"
+"{'a': 1e-05}|1e-05"
+"{'a': 3, 'b': inf}|3"
+"{'a': inf}|inf"
+"{'a': 3, 'b': nan}|3"
+"{'a': nan}|nan"
+"{'a': 3, 'b': True}|3"
+"{'a': True}|True"
+"{'a': 3, 'b': 'abc'}|3"
+"{'a': 'abc'}|abc"
+"{'a': 3, 'b': ''}|3"
+"{'a': ''}|"
+"{'a': 3, 'b': 'é'}|3"
+"{'a': 'é'}|é"
+"{'a': 3, 'b': None}|3"
+"{'a': None}|None"
+"{'a': 3, 'b': [1, 2]}|3"
+"{'a': [1, 2]}|[1, 2]"
+"{'a': 3, 'b': {'a': 1}}|3"
+"{'a': {'a': 1}}|{'a': 1}"
+"{'a': 3, 'b': b'ab'}|3"
+"{'a': b'ab'}|b'ab'"
+"{'a': 3, 'b': ()}|3"
+"{'a': ()}|()"
+"{'a': 3, 'b': (1, 2)}|3"
+"{'a': (1, 2)}|(1, 2)"
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+TypeError not enough arguments for format string
+'3|3'
+'0|0'
+'3|3'
+'-1|-1'
+'3|3'
+'5|5'
+'3|3'
+'255|255'
+'3|3'
+'1000000000000000000000000000000|1000000000000000000000000000000'
+'3|3'
+'3.5|3'
+'3|3'
+'-0.0|0'
+'3|3'
+'1e+20|100000000000000000000'
+'3|3'
+'1e-05|0'
+'3|3'
+OverflowError cannot convert float infinity to integer
+'3|3'
+ValueError cannot convert float NaN to integer
+'3|3'
+'True|1'
+'3|3'
+TypeError %d format: a real number is required, not str
+'3|3'
+TypeError %d format: a real number is required, not str
+'3|3'
+TypeError %d format: a real number is required, not str
+'3|3'
+TypeError %d format: a real number is required, not NoneType
+'3|3'
+TypeError %d format: a real number is required, not list
+'3|3'
+TypeError %d format: a real number is required, not dict
+'3|3'
+TypeError %d format: a real number is required, not bytes
+'3|3'
+TypeError %d format: a real number is required, not tuple
+'3|3'
+TypeError %d format: a real number is required, not tuple
+TypeError list indices must be integers or slices, not str
+named z
+ValueError unsupported format character 'l' (0x6c) at index 2
+ValueError unsupported format character 'h' (0x68) at index 2
+'1|2|3.000000|ff'
+a-2
+5

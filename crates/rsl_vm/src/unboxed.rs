@@ -125,6 +125,17 @@ fn analyze(code: &Code) -> Option<Box<[Kind]>> {
                 };
                 write = Some((dst, kind));
             }
+            Op::BinaryInt(op, dst, a, _) => {
+                number(a)?;
+                let kind = match op {
+                    BinaryOp::Mul | BinaryOp::FloorDiv | BinaryOp::Mod => Kind::Int,
+                    BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => {
+                        (read(a) == Kind::Int).then_some(Kind::Int)?
+                    }
+                    _ => return None,
+                };
+                write = Some((dst, kind));
+            }
             Op::Unary(op, dst, a) => {
                 number(a)?;
                 let kind = match op {
@@ -294,6 +305,9 @@ fn run(
                 Op::SubInt(dst, a, b) => reg!(dst) = reg!(a).checked_sub(i64::from(b))?,
                 Op::AddAssign(dst, src) => reg!(dst) = reg!(dst).checked_add(reg!(src))?,
                 Op::Binary(op, dst, a, b) => reg!(dst) = binary(op, reg!(a), reg!(b))?,
+                Op::BinaryInt(op, dst, a, b) => {
+                    reg!(dst) = binary(op, reg!(a), i64::from(b))?;
+                }
                 Op::Unary(UnaryOp::Not, dst, a) => reg!(dst) = i64::from(reg!(a) == 0),
                 Op::Unary(_, dst, a) => reg!(dst) = reg!(a).checked_neg()?,
                 Op::Jump(target) => ip = target as usize,
@@ -371,6 +385,7 @@ fn binary(op: BinaryOp, a: i64, b: i64) -> Option<i64> {
                 remainder
             }
         }
+        BinaryOp::Mul => a.checked_mul(b)?,
         BinaryOp::BitAnd => a & b,
         BinaryOp::BitOr => a | b,
         BinaryOp::BitXor => a ^ b,

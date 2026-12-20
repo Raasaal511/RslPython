@@ -1,0 +1,32 @@
+'' ('', '')   ('', '') False
+'/' ('/', '')  / ('/', '') True
+'a' ('', 'a') a  ('a', '') False
+'a/' ('a', '')  a ('a/', '') False
+'a/b' ('a', 'b') b a ('a/b', '') False
+'/a' ('/', 'a') a / ('/a', '') True
+'//a' ('//', 'a') a // ('//a', '') True
+'a//b' ('a', 'b') b a ('a//b', '') False
+'a/b/' ('a/b', '')  a/b ('a/b/', '') False
+'.' ('', '.') .  ('.', '') False
+'..' ('', '..') ..  ('..', '') False
+'a/.b' ('a', '.b') .b a ('a/.b', '') False
+'a/..b.c' ('a', '..b.c') ..b.c a ('a/..b', '.c') False
+'x.tar.gz' ('', 'x.tar.gz') x.tar.gz  ('x.tar', '.gz') False
+'a.b/c' ('a.b', 'c') c a.b ('a.b/c', '') False
+'.x.y' ('', '.x.y') .x.y  ('.x', '.y') False
+'...' ('', '...') ...  ('...', '') False
+'a.' ('', 'a.') a.  ('a', '.') False
+'é.ж' ('', 'é.ж') é.ж  ('é', '.ж') False
+/c/d a/ a/b a
+True /b
+FileExistsError [Errno 17] File exists: 'BASE'
+FileExistsError [Errno 17] File exists: 'BASE'
+FileNotFoundError [Errno 2] No such file or directory: 'BASE/x/y'
+True True False 4 True
+False False True ['file', 'x']
+FileNotFoundError [Errno 2] No such file or directory: 'BASE/file?'
+FileNotFoundError [Errno 2] No such file or directory: 'BASE/file?'
+FileNotFoundError [Errno 2] No such file or directory: 'BASE/file?'
+[]
+False
+a/b b True

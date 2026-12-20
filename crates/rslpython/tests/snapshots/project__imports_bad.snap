@@ -1,0 +1,81 @@
+---
+source: crates/rslpython/tests/project.rs
+expression: stable(&checked.stderr)
+---
+[E0208] Error: `Boss` object has no attribute `salary`
+   ╭─[ bad.rspy:8:16 ]
+   │
+ 8 │         return self.salary
+   │                ─────┬─────  
+   │                     ╰─────── `Boss` object has no attribute `salary`
+───╯
+[E0208] Error: `User` object has no attribute `nmae`
+    ╭─[ bad.rspy:12:1 ]
+    │
+ 12 │ user.nmae
+    │ ────┬────  
+    │     ╰────── `User` object has no attribute `nmae`
+────╯
+[E0209] Error: `User.greet` is missing argument `times`
+    ╭─[ bad.rspy:13:1 ]
+    │
+ 13 │ user.greet()
+    │ ──────┬─────  
+    │       ╰─────── `User.greet` is missing argument `times`
+────╯
+[E0208] Error: `Address` object has no attribute `stret`
+    ╭─[ bad.rspy:14:1 ]
+    │
+ 14 │ user.home().stret
+    │ ────────┬────────  
+    │         ╰────────── `Address` object has no attribute `stret`
+────╯
+[E0203] Error: argument 1 of `User.greet` expects `int`, found `str`
+    ╭─[ bad.rspy:15:23 ]
+    │
+ 15 │ register("bob").greet("x")
+    │                       ─┬─  
+    │                        ╰─── argument 1 of `User.greet` expects `int`, found `str`
+────╯
+[E0208] Error: `User` object has no attribute `nmae`
+    ╭─[ bad.rspy:16:1 ]
+    │
+ 16 │ first().nmae
+    │ ──────┬─────  
+    │       ╰─────── `User` object has no attribute `nmae`
+────╯
+[E0209] Error: `total` is missing argument `prices`
+    ╭─[ bad.rspy:17:1 ]
+    │
+ 17 │ total()
+    │ ───┬───  
+    │    ╰───── `total` is missing argument `prices`
+────╯
+[E0209] Error: `total` has no parameter `begin`
+    ╭─[ bad.rspy:18:18 ]
+    │
+ 18 │ total([1], begin=2)
+    │                  ┬  
+    │                  ╰── `total` has no parameter `begin`
+────╯
+[E0209] Error: `Person` is missing argument `name`
+    ╭─[ bad.rspy:19:1 ]
+    │
+ 19 │ Person()
+    │ ────┬───  
+    │     ╰───── `Person` is missing argument `name`
+────╯
+[E0208] Error: `Boss` object has no attribute `title`
+    ╭─[ bad.rspy:20:1 ]
+    │
+ 20 │ Boss("eve").title
+    │ ────────┬────────  
+    │         ╰────────── `Boss` object has no attribute `title`
+────╯
+[E0208] Error: `User` object has no attribute `nmae`
+    ╭─[ bad.rspy:24:5 ]
+    │
+ 24 │     person.nmae
+    │     ─────┬─────  
+    │          ╰─────── `User` object has no attribute `nmae`
+────╯

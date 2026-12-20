@@ -1,0 +1,84 @@
+True False True []
+True True
+'hello\n'
+'hello\nworld'
+11 True False
+None x
+first True
+b'\x00\xffabc!' 6
+Привет 12
+FileNotFoundError
+FileNotFoundError
+FileNotFoundError
+FileNotFoundError
+FileNotFoundError
+FileNotFoundError
+FileNotFoundError
+FileNotFoundError
+False False False
+IsADirectoryError
+True
+NotADirectoryError
+FileNotFoundError
+OSError
+FileExistsError
+FileNotFoundError
+FileExistsError
+None
+True
+False
+False
+read() expects str, found `int`
+remove_dir() expects bool, found `str`
+make_dir() expects bool, found `int`
+join() expects str, found `int`
+list_dir() expects str, found `int`
+TypeError
+FileNotFoundError
+True False
+FileNotFoundError
+True
+FileNotFoundError
+True False
+data False
+data data
+True
+OSError data
+False
+['a.txt', 'b/c.txt', 'b/d/e.txt', 'ж/é.txt']
+['c.txt', 'd/e.txt']
+[]
+['a.txt', 'b', 'ж']
+['c.txt', 'd']
+4 True
+['a.txt', 'z.txt', 'Ä.txt', 'é.txt']
+datetime True True
+True True
+'a/b.txt' 'b.txt'
+'a/b/' 'b'
+'/' ''
+'' ''
+'a/..' '..'
+'a.tar.gz' 'a.tar.gz'
+'a/b.txt' 'b' '.txt'
+'a.tar.gz' 'a.tar' '.gz'
+'.bashrc' '.bashrc' ''
+'a.' 'a.' ''
+'..' '..' ''
+'noext' 'noext' ''
+'x/.hidden.d' '.hidden' '.d'
+'file.TXT' 'file' '.TXT'
+'a'
+'.'
+'/'
+'/'
+'a'
+'.'
+'.'
+'a'
+'a/b.txt'
+'a/b/c/d/e/f'
+'/b/c'
+'/c/d'
+'a/'
+False False

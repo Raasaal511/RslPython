@@ -1,0 +1,20 @@
+Item(id=1, tag=Tag(name='x'), price=10.0, sizes=(1, 2), codes={7: 'a'}, parts=[Item(id=2, tag=None, price=0.0, sizes=(0, 0), codes={}, parts=[], total=0)], total=1)
+{"id": 1, "tag": {"name": "x"}, "price": 10.0, "sizes": [1, 2], "codes": {"7": "a"}, "parts": [{"id": 2, "tag": null, "price": 0.0, "sizes": [0, 0], "codes": {}, "parts": [], "total": 0}], "total": 1}
+True
+10.0 list[Item] Item | None dict[str, list[int | None]]
+None True True
+[1, 2.5, 'a'] [1.0] {1}
+id: the field is missing
+id: expected `int`, found `str`
+parts[1].price: expected `float`, found `str`
+sizes: expected 2 elements, found 1
+codes["x"]: the key is not an `int`
+codes["1"]: expected `str`, found `int`
+expected `Item`, found `list`
+id must be positive
+id: expected `int`, found `bool`
+tag.name: expected `str`, found `int`
+invalid JSON: EOF while parsing an object at line 1 column 1
+expected a type such as `User` or `list[User]`, found `int`
+`Plain` must be a data class to be built from data
+{"id": 1, "tag": {"name": "x"}, "price": 10.0, "sizes": [1, 2], "codes": {"7": "a"}, "parts": [{"id": 2, "tag": null, "price": 0.0, "sizes": [0, 0], "codes": {}, "parts": [], "total": 0}], "total": 1}

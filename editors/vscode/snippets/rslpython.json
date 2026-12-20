@@ -1,0 +1,26 @@
+{
+  "Function": {
+    "prefix": "def",
+    "body": ["def ${1:name}(${2:value}: ${3:int}) -> ${4:int}:", "    ${0:return value}"]
+  },
+  "Data class": {
+    "prefix": "dataclass",
+    "body": ["from dataclasses import dataclass", "", "@dataclass", "class ${1:Name}:", "    ${2:id}: ${3:int}$0"]
+  },
+  "Web application": {
+    "prefix": "webapp",
+    "body": [
+      "import web", "", "app = web.App()", "",
+      "@app.get(\"/${1:hello}\")", "async def ${2:hello}(req):", "    return {\"message\": \"${3:Hello!}\"}$0", "",
+      "app.run(${4:8080})"
+    ]
+  },
+  "Route": {
+    "prefix": "route",
+    "body": ["@app.${1|get,post,put,delete|}(\"/${2:path}\")", "async def ${3:handler}(req):", "    return {$0}"]
+  },
+  "Test": {
+    "prefix": "test",
+    "body": ["def test_${1:name}():", "    assert ${0:True}"]
+  }
+}

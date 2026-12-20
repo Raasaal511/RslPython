@@ -113,6 +113,10 @@ cd RslPython
 cargo install --path crates/rslpython --locked
 ```
 
+### VS Code
+
+The extension in [`editors/vscode`](editors/vscode) highlights `.rspy` files, shows type errors in the editor, and runs programs and tests. Its README explains how to build and install it.
+
 ### Check and uninstall
 
 ```bash
@@ -144,7 +148,8 @@ rslpython hello.rspy
 | `rslpython` | interactive prompt |
 | `rslpython file.rspy` | run a program |
 | `rslpython -c "print(2 ** 100)"` | run a string |
-| `rslpython --check file.rspy` | check types without running |
+| `rslpython --check file.rspy` | check types without running; a directory works too |
+| `rslpython test` | run the tests of a project |
 | `rslpython --disasm file.rspy` | print bytecode |
 
 ## Examples
@@ -209,6 +214,25 @@ curl -X POST -H "Content-Type: application/json" -d '{"name": "rasul"}' http://1
 # {"name":"Rasul"}
 ```
 
+### Project and tests
+
+A directory is a package: `import app.users`, `from app.users import User`, and inside the package `from .db import connect`. Tests live in files named `test_*.rspy`:
+
+```python
+from app.prices import total
+from testing import raises
+
+def test_total():
+    prices = [1, 2]
+    assert total(prices) == 4
+
+def test_wrong_type():
+    with raises(TypeError):
+        total(5)
+```
+
+`rslpython test` finds them and shows the values under a failed `assert`: `total(prices) is 3`. Exit code 1 stops a CI build.
+
 ### Computation on every core
 
 ```python
@@ -235,6 +259,35 @@ print(task.map(count_primes, [50000, 60000, 70000, 80000]))
 ```text
 [5133, 6057, 6935, 7837]
 ```
+
+### Postgres
+
+```python
+import os
+import postgres
+from dataclasses import dataclass
+
+@dataclass
+class User:
+    id: int
+    email: str
+
+db = postgres.Pool(os.getenv("DATABASE_URL"), size=10)
+
+@app.get("/users/{id}")
+async def get_user(req):
+    sql = "select id, email from users where id = $1"
+    return await db.one(sql, [int(req["params"]["id"])], User)
+
+@app.post("/pay")
+async def pay(req):
+    async with db.transaction() as tx:  # an exception undoes everything
+        await tx.execute("update accounts set sum = sum - $1 where id = $2", [5, 1])
+        await tx.execute("update accounts set sum = sum + $1 where id = $2", [5, 2])
+    return "paid"
+```
+
+The driver is built in. All workers take connections from one pool, and `await` does not hold up other requests. Rows are read straight into a class, with a check of their types. A complete service is in [`examples/postgres.rspy`](examples/postgres.rspy).
 
 ### HTTP client
 
@@ -329,19 +382,53 @@ The age arrived as a string. Python would fail inside the function at `age + 1`,
 
 It is an ordinary `TypeError`, so `except` can catch it.
 
+### JSON straight into a class
+
+```python
+import json
+from dataclasses import dataclass
+
+@dataclass
+class Item:
+    title: str
+    price: int
+
+@dataclass
+class Order:
+    id: int
+    items: list[Item]
+    note: str | None = None
+
+order = json.loads('{"id": 7, "items": [{"title": "tea", "price": 3}]}', Order)
+print(order.items[0].title)
+
+try:
+    json.loads('{"id": 8, "items": [{"title": "tea", "price": "3"}]}', Order)
+except ValueError as error:
+    print(error)
+```
+
+```text
+tea
+items[0].price: expected `int`, found `str`
+```
+
+The HTTP client takes a class too, `res.json(Order)`, and a type such as `list[Order]` works in place of a class. A `web` handler may return an object of a data class, which is sent as JSON.
+
 ### When things are checked
 
 | Situation | When the error appears |
 | --- | --- |
 | `n: int = "text"` | before the run |
 | the call `f("text")` for `f(n: int)` | before the run |
+| an unknown field or method, a missing or extra argument, also for classes from other files of the project | before the run |
 | a dynamic value enters a typed name or parameter | during the run, on entry |
 | a function with `-> int` returns something else | before the run when the type is known, otherwise on return |
 | a function with `-> int` ends without `return` | on return |
 | a variable receives a value whose type is already proven | no check is needed, and none runs |
 | code without annotations | as in Python |
 
-Available types: `int`, `float`, `str`, `bool`, `None`, `list`, `tuple`, `dict`, `set`, and classes. A subclass fits where its base class is expected.
+Available types: `int`, `float`, `str`, `bool`, `None`, `list`, `tuple`, `dict`, `set`, and classes, also with element types such as `list[int]` and `dict[str, int]`, and with alternatives such as `str | None`. A subclass fits where its base class is expected. A value that may be `None` has to be checked before it is used.
 
 `const` forbids another assignment:
 
@@ -356,23 +443,21 @@ Write without annotations while you look for a solution. Once the shape of the d
 
 ## Speed
 
-The same file runs in CPython 3.13 and in RslPython, and the results have to match. Times include the start of the interpreter.
+The same file runs in CPython 3.12 and in RslPython, and the results have to match. Times include the start of the interpreter: about 2 ms for RslPython and 12 ms for CPython.
 
 | Test | CPython | RslPython | Speedup |
 | --- | ---: | ---: | ---: |
-| function calls | 95.2 ms | 23.9 ms | **3.98×** |
-| prime search | 104.7 ms | 28.5 ms | **3.68×** |
-| loop with addition | 197.6 ms | 56.1 ms | **3.52×** |
-| recursion, `fib(28)` | 51.5 ms | 22.5 ms | **2.28×** |
-| dicts | 51.0 ms | 41.4 ms | 1.23× |
-| strings | 72.7 ms | 60.9 ms | 1.20× |
-| floats | 73.9 ms | 64.0 ms | 1.15× |
-| class methods | 63.5 ms | 61.4 ms | 1.03× |
-| lists | 73.3 ms | 90.3 ms | 0.81× |
+| loop with addition | 118.2 ms | 11.1 ms | **10.7×** |
+| floats | 62.4 ms | 7.9 ms | **7.9×** |
+| function calls | 40.1 ms | 8.5 ms | **4.7×** |
+| dicts | 35.7 ms | 9.2 ms | **3.9×** |
+| prime search | 48.4 ms | 12.4 ms | **3.9×** |
+| lists | 37.3 ms | 11.3 ms | **3.3×** |
+| recursion, `fib(28)` | 34.0 ms | 11.0 ms | **3.1×** |
+| class methods | 37.4 ms | 12.7 ms | **2.9×** |
+| strings | 39.5 ms | 14.8 ms | **2.7×** |
 
-In short: **integers are 2 to 4 times faster, other code is about as fast as in CPython**, and lists are still a little slower on this machine.
-
-The same tests on GitHub runners: integers are 2.4 to 5.4 times faster on Windows and 2.4 to 6.5 times faster on macOS (Apple Silicon). Other code is 1.1 to 2.1 times faster than CPython there, lists included.
+Measured on an Apple M4 under macOS. The ratio depends on the processor and the CPython version, and is usually lower on older server processors, so run [`benches/`](benches/README.md) on yours.
 
 A small JSON response, 32 connections, 2 workers each:
 
@@ -401,20 +486,27 @@ Details: [architecture](docs/architecture.md), [decisions](docs/adr), [error cod
 
 ## Limits
 
-- PyPI packages and C extensions do not work, and the standard library is small: `math`, `json`, `time`, `os`, `fs`, `http`, `web`, `task`.
-- There is no `yield`, `match`, `:=`, or `bytes`.
-- Element types (`list[int]`) and unions (`str | None`) are not available.
-- There are no database drivers.
+- PyPI packages and C extensions do not work, and the standard library is small: `math`, `json`, `re`, `dataclasses`, `datetime`, `zoneinfo`, `time`, `random`, `secrets`, `hashlib`, `hmac`, `uuid`, `base64`, `sys`, `os`, `fs`, `dotenv`, `http`, `web`, `postgres`, `logging`, `task`, `testing`.
+- There is no `yield`, `match`, or `:=`.
+- Postgres is the only supported database. There is no `decimal` yet, so `numeric` arrives as a string.
 - The server speaks HTTP/1.1 without TLS. Put nginx or Caddy in front of it for HTTPS.
-- Every server worker has its own copy of global variables. Keep shared state outside the process, for example in a database behind an HTTP API.
+- Every server worker has its own copy of global variables. Keep shared state outside the process, for example in Postgres.
 - Objects that refer to each other in a cycle are not freed.
 
 ## Roadmap
 
-- [ ] Postgres
-- [ ] `list[int]`, `str | None`
+The order and the reasons are in [docs/roadmap.md](docs/roadmap.md) (in Russian).
+
+- [x] Postgres
+- [x] `list[int]`, `str | None`
+- [x] checked class fields and data classes
+- [x] JSON straight into a class
+- [x] packages and `rslpython test`
+- [x] `bytes`, dates, and time zones
+- [x] logging, and a server that stops without losing requests
+- [x] files, `sys.argv`, `.env`, `re`, `random`, `hashlib`, `uuid`
 - [ ] generators (`yield`)
-- [ ] logging and TLS
+- [ ] TLS
 - [ ] native code for typed functions
 - [ ] a `gpu` module
 

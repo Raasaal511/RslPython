@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0202] Error: cannot assign `str` to annotated name `total: int`
+   ╭─[ loop_else_mismatch.rspy:5:13 ]
+   │
+ 5 │     total = "none"
+   │             ───┬──  
+   │                ╰──── cannot assign `str` to annotated name `total: int`
+───╯

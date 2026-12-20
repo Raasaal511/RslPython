@@ -1,0 +1,17 @@
+---
+source: crates/rsl_parser/src/lib.rs
+expression: dump(source)
+---
+For x in xs
+  Pass
+Else
+  Assign y = 1
+While c
+  Break
+Else
+  Assign z = 2
+While c
+  While d
+    Pass
+  Else
+    Pass

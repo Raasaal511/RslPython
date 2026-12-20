@@ -1,0 +1,22 @@
+Event(name='a', start=datetime.datetime(2024, 5, 1, 12, 30, tzinfo=datetime.timezone.utc), day=datetime.date(2024, 5, 1), alarm=datetime.time(9, 0), days=[datetime.date(2024, 5, 2)], notes={datetime.date(2024, 5, 3): 'x'})
+{"name": "a", "start": "2024-05-01T12:30:00+00:00", "day": "2024-05-01", "alarm": "09:00:00", "days": ["2024-05-02"], "notes": {"2024-05-03": "x"}}
+True True
+{"at": "2024-01-02T03:04:05.000006", "2024-01-01": ["01:02:00"]}
+2024-05-01 [datetime.time(10, 20)] 2024-05-01
+[datetime.date(2024, 5, 1), 'x', None]
+[datetime.datetime(2024, 5, 1, 10, 0), datetime.date(2024, 5, 1)]
+ValueError: start: expected a date and time such as `2024-05-01T12:30:00Z`, found '2024-05-01'
+ValueError: day: expected a date such as `2024-05-01`, found 'May'
+ValueError: start: expected `datetime`, found `int`
+ValueError: expected a time such as `12:30:00`, found '25:00'
+ValueError: expected `timedelta`, found `str`
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 1: invalid start byte
+TypeError: cannot encode `timedelta` as JSON, use `total_seconds()`
+TypeError: cannot encode `bytes` as JSON, use `decode()` or the module `base64`
+TypeError: cannot encode `timezone` as JSON
+AttributeError: not supported, because the result has no time zone; use datetime.now(UTC)
+[datetime.date(2024, 2, 29), datetime.date(2024, 3, 1)]
+2024-01-01 01:00:00+03:00
+(b'\x00\xff', datetime.timezone.utc, datetime.timezone(datetime.timedelta(seconds=7200), 'X'))
+TypeError: expected `date`, found `datetime`
+TypeError: expected `datetime`, found `str`

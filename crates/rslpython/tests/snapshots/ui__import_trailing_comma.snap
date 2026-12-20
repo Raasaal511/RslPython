@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0102] Error: expected module name, found newline
+   ╭─[ import_trailing_comma.rspy:1:17 ]
+   │
+ 1 │ import json, os,
+   │                 ┬  
+   │                 ╰── expected module name, found newline
+───╯

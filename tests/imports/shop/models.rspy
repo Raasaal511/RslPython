@@ -1,0 +1,33 @@
+from dataclasses import dataclass
+
+
+@dataclass
+class Address:
+    street: str
+
+
+@dataclass
+class User:
+    name: str
+    age: int = 0
+    address: Address | None = None
+
+    def greet(self, times: int) -> str:
+        return self.name * times
+
+    def home(self) -> Address:
+        return self.address or Address("nowhere")
+
+
+# `store` needs the classes above.
+from .store import save
+
+
+def total(prices: list[int], start: int = 0) -> int:
+    return sum(prices) + start
+
+
+def register(name: str) -> User:
+    user = User(name)
+    save(user)
+    return user

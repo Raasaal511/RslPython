@@ -1,0 +1,457 @@
+# `else` after `for` and `while`: it runs when the loop ends without `break`.
+log = []
+
+
+def search(items, wanted):
+    for item in items:
+        if item == wanted:
+            print("found", item)
+            break
+    else:
+        print("missing", wanted)
+
+
+search([1, 2, 3], 2)
+search([1, 2, 3], 7)
+search([], 7)
+search("abc", "c")
+search(range(5), 4)
+
+
+def countdown(n):
+    while n > 0:
+        n -= 1
+        if n == 7:
+            break
+    else:
+        print("reached zero", n)
+        return "done"
+    return "broke at " + str(n)
+
+
+print(countdown(5), countdown(10))
+
+
+def never(n):
+    while n < 0:
+        print("body")
+    else:
+        print("never ran, else runs")
+
+
+never(1)
+
+
+def with_continue():
+    out = []
+    for i in range(5):
+        if i % 2:
+            continue
+        out.append(i)
+    else:
+        out.append("else")
+    return out
+
+
+print(with_continue())
+
+
+def with_return():
+    for i in range(3):
+        if i == 1:
+            return "returned"
+    else:
+        print("not printed")
+    return "after"
+
+
+print(with_return())
+
+
+def return_in_else():
+    for i in range(3):
+        pass
+    else:
+        return "from else " + str(i)
+    return "unreachable"
+
+
+print(return_in_else())
+
+
+def nested(grid, wanted):
+    for row in grid:
+        for cell in row:
+            if cell == wanted:
+                print("inner break", cell)
+                break
+        else:
+            print("inner else", row)
+            continue
+        print("outer break")
+        break
+    else:
+        print("outer else")
+
+
+nested([[1, 2], [3, 4]], 3)
+nested([[1, 2], [3, 4]], 9)
+nested([], 9)
+
+
+def break_in_else():
+    for i in range(3):
+        for j in range(3):
+            pass
+        else:
+            if i == 1:
+                break
+    else:
+        print("outer else not run")
+    return i
+
+
+print(break_in_else())
+
+
+def nested_while(limit):
+    a = 0
+    while a < limit:
+        b = 0
+        while b < limit:
+            b += 1
+            if a * b == 6:
+                break
+        else:
+            a += 1
+            continue
+        break
+    else:
+        return "no pair"
+    return (a, b)
+
+
+print(nested_while(3), nested_while(5))
+
+
+def try_finally(mode):
+    for i in range(2):
+        try:
+            if mode == "break":
+                break
+            if mode == "continue":
+                continue
+        finally:
+            log.append(("finally", mode, i))
+    else:
+        log.append(("else", mode))
+    return list(log)
+
+
+print(try_finally("none"))
+log.clear()
+print(try_finally("break"))
+log.clear()
+print(try_finally("continue"))
+log.clear()
+
+
+def else_in_try(mode):
+    try:
+        for i in range(3):
+            if mode == "break":
+                break
+        else:
+            if mode == "raise":
+                raise ValueError("from else")
+            print("else done")
+    except ValueError as e:
+        print("caught", e)
+    finally:
+        print("finally", mode)
+
+
+for mode in ["none", "break", "raise"]:
+    else_in_try(mode)
+
+
+class Manager:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        print("enter", self.name)
+        return self
+
+    def __exit__(self, kind, value, trace):
+        print("exit", self.name)
+        return False
+
+
+def with_break(stop):
+    for i in range(3):
+        with Manager(str(i)):
+            if i == stop:
+                break
+    else:
+        print("else after with")
+
+
+with_break(1)
+with_break(5)
+
+
+def else_with():
+    for i in range(2):
+        pass
+    else:
+        with Manager("else"):
+            print("inside else")
+
+
+else_with()
+
+
+def exception_in_loop():
+    try:
+        for i in range(3):
+            if i == 1:
+                raise KeyError(i)
+        else:
+            print("not reached")
+    except KeyError as e:
+        print("key", e)
+
+
+exception_in_loop()
+
+
+# The loop variable and names set in the loop.
+def names(items):
+    for i in items:
+        last = i
+    else:
+        print("else sees", i if items else "nothing")
+    return last
+
+
+print(names([4, 5, 6]))
+try:
+    names([])
+except NameError:
+    print("unbound")
+
+
+def only_in_else(stop):
+    for i in range(5):
+        if i == stop:
+            break
+    else:
+        late = "set in else"
+    try:
+        print(late)
+    except NameError:
+        print("late is unbound after break")
+
+
+only_in_else(2)
+only_in_else(9)
+
+
+def only_in_body(n):
+    while n > 0:
+        seen = n
+        n -= 1
+    else:
+        print("else, seen:", end=" ")
+        try:
+            print(seen)
+        except NameError:
+            print("unbound")
+    try:
+        print("after:", seen)
+    except NameError:
+        print("after: unbound")
+
+
+only_in_body(0)
+only_in_body(2)
+
+
+def both_paths(items):
+    for i in items:
+        if i < 0:
+            value = "negative"
+            break
+    else:
+        value = "none negative"
+    return value
+
+
+print(both_paths([1, 2]), both_paths([1, -2]), both_paths([]))
+
+
+def else_assigns_then_loop(items):
+    for i in items:
+        if i == 3:
+            break
+    else:
+        total = len(items)
+    for i in items:
+        pass
+    else:
+        try:
+            print(total)
+        except NameError:
+            print("total unbound")
+
+
+else_assigns_then_loop([1, 2])
+else_assigns_then_loop([1, 3])
+
+
+def captured_in_else(items):
+    fns = []
+    for i in items:
+        if i > 5:
+            break
+    else:
+        label = "all small"
+        fns.append(lambda: label)
+    return [f() for f in fns]
+
+
+print(captured_in_else([1, 2]), captured_in_else([9]))
+
+
+# Iterators are consumed once.
+def iterator_loop():
+    it = iter([1, 2, 3])
+    for x in it:
+        if x == 2:
+            break
+    else:
+        print("no")
+    for x in it:
+        print("rest", x)
+    else:
+        print("exhausted")
+
+
+iterator_loop()
+
+
+# Loops at module level, with a variable that is global.
+total = 0
+for k in range(4):
+    total += k
+else:
+    print("total", total, k)
+
+n = 3
+while n:
+    n -= 1
+    if n == 100:
+        break
+else:
+    print("module while else", n)
+
+for z in range(3):
+    pass
+else:
+    pass
+
+x = 10
+while x > 0:
+    x -= 3
+else:
+    print("x", x)
+
+# Comprehension variables do not leak, and a loop in a function with typed names.
+
+
+def typed(limit: int) -> int:
+    count: int = 0
+    i: int = 0
+    while i < limit:
+        i += 1
+        if i == 50:
+            break
+    else:
+        count = i * 2
+    for j in range(limit):
+        count += j
+    else:
+        count += 1000
+    return count
+
+
+print(typed(5), typed(100))
+
+
+def fast(n: int) -> int:
+    total = 0
+    i = 0
+    while i < n:
+        total += i
+        i += 1
+    else:
+        total += 1
+    for k in range(n):
+        total += k
+    else:
+        total *= 2
+    return total
+
+
+print(fast(10), fast(0), fast(1000))
+
+
+def fib(n: int) -> int:
+    a = 0
+    b = 1
+    i = 0
+    while i < n:
+        a, b = b, a + b
+        i += 1
+    else:
+        return a
+    return -1
+
+
+print([fib(k) for k in range(10)])
+
+empty = []
+for _ in empty:
+    print("never")
+else:
+    print("empty else")
+
+for ch in "ab":
+    print(ch, end="")
+else:
+    print(" end")
+
+d = {"a": 1, "b": 2}
+for key in d:
+    if d[key] == 2:
+        break
+else:
+    key = "none"
+print(key)
+
+if True:
+    while False:
+        pass
+    else:
+        print("while False else")
+
+gen_log = []
+i = 0
+while True:
+    i += 1
+    if i > 3:
+        break
+else:
+    gen_log.append("never")
+print(i, gen_log)

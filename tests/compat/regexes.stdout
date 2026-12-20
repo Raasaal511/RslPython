@@ -1,0 +1,242 @@
+(0, 3) aaa () None None
+None
+(2, 5) bbb () None None
+(0, 2) ab () None None
+None
+['1', '22', '333']
+[('1', 'a'), ('2', 'b'), ('3', 'c')]
+['1', '2']
+[('a', ''), ('', 'b')]
+[(0, 2), (3, 5), (7, 9)]
+a b c
+bbaa
+baaa
+('bbcb', 3)
+['a', 'b', 'c', 'd']
+['a', ',', 'b', ',', 'c']
+['a', 'b,c']
+['abc']
+a\.b\*c\[d\]\-e\ f\#g_h\~i\&j
+é\
+\	
+2 2 8 8 16 16 64 64 256 256 32 32
+10 32 34 48
+256 104
+['a', 'a'] ['a']
+['a', 'a', 'a'] ['a'] []
+[] ['a'] []
+None (0, 3)
+['abc', 'ABC'] ['ABC']
+['h', 'llo', 'w', 'rld'] ['héllo', 'wörld']
+['1', '2'] ['1٣2']
+[' '] [160, 28, 32]
+['é'] ['é', 'é']
+['straße', 'STRAßE']
+('12', 'ab')
+(0, 2)
+(0, 3) (0, 3)
+['ab']
+['Ab', 'ab']
+['Ab', 'ab']
+['a', '\n'] ['a', 'a']
+['a'] ['éa']
+<re.Match object; span=(3, 10), match='2024-05'>
+2024-05 2024-05 2024 05 ('2024', '05') ('2024', '05')
+('2024', '05', None, None) ('2024', '05', 'x', 'x') {'year': '2024', 'month': '05', 'day': None} {'year': '2024', 'month': '05', 'day': 'x'}
+3 10 (3, 10) 3 10 (-1, -1) (-1, -1) -1
+2024-05 2024 05 None 2 month
+on 2024-05 ok 0 13 (?P<year>\d{4})-(?P<month>\d\d)(-(?P<day>\d\d))? True
+2024/05/|2024-05|\
+IndexError no such group
+IndexError no such group
+IndexError no such group
+('a', None) None
+1 2
+2 y
+2 None
+1
+<re.Match object; span=(1, 3), match='éé'> (1, 3)
+(3, 4) ['b', 'b']
+(0, 2) (1, 2) ü éüx
+{'a': 'x', 'b': None} (-1, -1) -1 -1
+re.compile('(?P<first>\\w)(\\w*)', re.IGNORECASE|re.MULTILINE) (?P<first>\w)(\w*) 42 2 {'first': 1}
+re.compile('a+') re.compile('a', re.ASCII) re.compile('a', re.DOTALL|re.VERBOSE) re.compile("it's") re.compile('a"b\'c')
+a
+('h', 'ello') (2, 7) (0, 5)
+[('h', 'ello'), ('w', 'orld')] elloh orldw ('<h> <w>', 2)
+['', 'a', '', ' b'] ['hello', 'world']
+0 {}
+(3, 4) None None (1, 2)
+['2', '3'] ['2'] [] ['1', '2', '3']
+[(2, 3), (4, 5)] (0, 1) None
+None None (1, 2)
+(0, 1) None
+1 2 (1, 2)
+1 4 (2, 3)
+(0, 1)
+ValueError cannot process flags argument with a compiled pattern
+['', 'x', '', ''] [''] ['', '', '', '']
+-a-b--d- -a-b-c- -
+['', 'a', '', 'b', ''] ['', 'a', 'b', 'c', ''] ['', 'ab', ' ', 'cd', '']
+['', '', '', ''] |ab| |cd| a|b c|d
+['', '', ''] -ab-a ['b', 'a', 'ab']
+['', 'a', ''] ['a', ''] ['', 'a', '', 'a', ''] ['', 'aa', '', '']
+[(0, 0), (1, 3), (3, 3), (4, 4)]
+-b--b- ('>a\n>b', 2) a
+b!
+!
+> a
+> b
+>  a;
+b;
+;
+['', '', 'a', 'x', '', '', 'b', '', ''] ['', 'a', '', 'b', '', 'c', '']
+[''] [] []
+[a][] -b--c-
+-é--é- [(0, 0), (1, 2), (2, 2), (3, 3)]
+ba [a] a0
+
+	|\|\.
+b'\x07\x08\x0c\x0b\r'
+b'\x00' A b'\x008'
+[][b] b aa
+$1 %s
+bA1nA3nA5
+ba dc
+
+a2b4c3
+<>a<x><>b<>
+a(1, 2)(2, 3)
+012
+error '\\2' -> invalid group reference 2 at position 1
+error '\\g<2>' -> invalid group reference 2 at position 3
+IndexError '\\g<x>' -> unknown group name 'x'
+error '\\g<' -> missing group name at position 3
+error '\\g<>' -> missing group name at position 3
+error '\\g<1' -> missing >, unterminated name at position 3
+error '\\g' -> missing < at position 2
+error '\\q' -> bad escape \q at position 0
+error '\\g<a-b>' -> bad character in group name 'a-b' at position 3
+error '\\' -> bad escape (end of pattern) at position 0
+error '\\400' -> octal escape value \400 outside of range 0-0o377 at position 0
+error '\\g<-1>' -> bad character in group name '-1' at position 3
+error '\\9' -> invalid group reference 9 at position 1
+TypeError
+TypeError
+error before the search invalid group reference 2 at position 1
+error '(' -> missing ), unterminated subpattern at position 0
+error ')' -> unbalanced parenthesis at position 0
+error 'a)' -> unbalanced parenthesis at position 1
+error '[' -> unterminated character set at position 0
+error '[]' -> unterminated character set at position 0
+error '[a' -> unterminated character set at position 0
+error '*' -> nothing to repeat at position 0
+error 'a**' -> multiple repeat at position 2
+error 'a*+*' -> multiple repeat at position 3
+error '+a' -> nothing to repeat at position 0
+error '^*' -> nothing to repeat at position 1
+error '$+' -> nothing to repeat at position 1
+error '\\b*' -> nothing to repeat at position 2
+error '?' -> nothing to repeat at position 0
+error 'a{2}{3}' -> multiple repeat at position 4
+error 'a{3,2}' -> min repeat greater than max repeat at position 2
+error '(?P<n' -> missing >, unterminated name at position 4
+error '(?P<>a)' -> missing group name at position 4
+error '(?P<1a>x)' -> bad character in group name '1a' at position 4
+error '(?P<n>a)(?P<n>b)' -> redefinition of group name 'n' as group 2; was group 1 at position 12
+error '(?P=x)' -> unknown group name 'x' at position 4
+error '(?P>x)' -> unknown extension ?P> at position 1
+error '(?<n>a)' -> unknown extension ?<n at position 1
+error '(?z)' -> unknown extension ?z at position 1
+error '(?' -> unexpected end of pattern at position 2
+error '(?P' -> unexpected end of pattern at position 3
+error '\\q' -> bad escape \q at position 0
+error '\\8' -> invalid group reference 8 at position 1
+error '(a)\\2' -> invalid group reference 2 at position 4
+error '(a\\1)' -> cannot refer to an open group at position 2
+error '\\x4' -> incomplete escape \x4 at position 0
+error '\\u12' -> incomplete escape \u12 at position 0
+error '\\U12345678' -> bad escape \U12345678 at position 0
+error '[z-a]' -> bad character range z-a at position 1
+error '[a-\\d]' -> bad character range a-\d at position 1
+error '[\\q]' -> bad escape \q at position 1
+error '[\\8]' -> bad escape \8 at position 1
+error 'a(?i)' -> global flags not at the start of the expression at position 1
+error '(a)(?i)' -> global flags not at the start of the expression at position 3
+error '(?i' -> missing -, : or ) at position 3
+error '(?-i)' -> missing : at position 4
+error '(?-a:x)' -> bad inline flags: cannot turn off flags 'a', 'u' and 'L' at position 4
+error '(?au)' -> bad inline flags: flags 'a', 'u' and 'L' are incompatible at position 4
+error '(?L)' -> bad inline flags: cannot use 'L' flag with a str pattern at position 3
+error '(?#c' -> missing ), unterminated comment at position 0
+error '(?(1)a|b)' -> invalid group reference 1 at position 3
+error '(a)(?(1)a|b|c)' -> conditional backref with more than two branches at position 11
+error '(?(x)a)' -> unknown group name 'x' at position 3
+error '(?(0)a)' -> bad group number at position 3
+error '(?<=a*)b' -> look-behind requires fixed-width pattern
+error '(?<=a|bc)b' -> look-behind requires fixed-width pattern
+error '(?<!ab?)c' -> look-behind requires fixed-width pattern
+error '\\' -> bad escape (end of pattern) at position 0
+error 'a|*' -> nothing to repeat at position 2
+ok '(?i)(?s)a'
+ok '(?i:a)(?x:b)'
+ok '(?ix-s:a)'
+error '(?i-i:a)' -> bad inline flags: flag turned on and off at position 5
+OverflowError 'a{99999999999}' -> the repetition number is too large
+ok 'a{,}'
+ok '{'
+ok 'a{'
+ok 'a{1'
+ok 'a{x}'
+ok 'x{1,2'
+error '(?:' -> missing ), unterminated subpattern at position 0
+error '(?=' -> missing ), unterminated subpattern at position 0
+error '(?P<a>(?P=a))' -> cannot refer to an open group at position 10
+ok '\\0'
+ok '\\01'
+ok '\\012'
+error '\\400' -> octal escape value \400 outside of range 0-0o377 at position 0
+ValueError ASCII and UNICODE flags are incompatible
+ValueError cannot use LOCALE flag with a str pattern
+['[', ']'] ['a-b']
+['a'] [']', 'a'] ['a', '-'] ['a', '-']
+['1', '-', 'z'] ['a.b', 'c'] ['ab', 'c']
+['\x08'] ['ABC'] ['A'] ['A']
+['a{', 'a{', 'a{'] ['aa', 'a', ''] ['aaaa'] ['aa', ''] ['x{}']
+['{'] ['a', 'a', 'a'] ['aa', 'a'] ['aa', 'aa']
+['aaab'] [] [] []
+['ABCD'] ['\x00'] ['.- #']
+['a'] ["'", '"'] ['a']
+['a'] ['a'] ['', 'a']
+ab c ab
+ab (0, 0)
+['ab'] ['aaa']
+['b'] ['b'] ['e', 'e'] ['b']
+['a'] ['a'] ['a'] ['a']
+['a'] ['a'] ['a'] ['a']
+['a', 'b'] ['a', 'b'] ['a']
+['ééé'] ['éü'] ['a', 'b']
+['-', ' '] ['a', 'é'] ['a', 'é'] ['-'] ['-']
+['a_1', 'é٣', '²'] ['a_1']
+['ÄÖ'] ['É'] []
+['k', 'K'] ['é']
+['12', '34'] ['1', '2', '3'] [('a', 'bcd', '')]
+['abc'] ['bb']
+['abc'] ['a', '\r'] ['a', '\n']
+['xy'] ['\\'] ['/'] ['é']
+(0, 4) (0, 3) True None
+None <re.Match object; span=(0, 1), match='a'> (None,)
+TypeError
+TypeError
+TypeError first argument must be string or compiled pattern
+TypeError expected string or bytes-like object, got 'int'
+TypeError expected string or bytes-like object, got 'NoneType'
+9000
+x699
+40000 2400020000 260000 40001
+(239994, 239999) (239998, 239999)
+ééé5
+None
+True
+True
+error missing ), unterminated subpattern at position 0

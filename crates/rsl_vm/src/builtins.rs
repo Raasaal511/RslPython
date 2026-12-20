@@ -3,14 +3,18 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
 use rsl_bytecode::BinaryOp;
 
+use crate::datetime;
 use crate::dict::{Dict, hash_value};
 use crate::error::{Result, raise, type_error, value_error};
+use crate::http;
 use crate::interp::Vm;
+use crate::methods;
 use crate::number::{Number, float_to_int};
 use crate::ops::type_of;
+use crate::postgres;
 use crate::value::{
     BuiltinType, Class, Descriptor, DescriptorKind, Iter, Native, Range, Sym, SymMap, Value,
 };
@@ -33,17 +37,25 @@ static FUNCTIONS: &[Native] = natives! {
     "abs"("x") 1 |vm, args| vm.absolute(&args[0]);
     "all"("iterable") 1 |vm, args| vm.any_match(&args[0], false).map(|found| Value::Bool(!found));
     "any"("iterable") 1 |vm, args| vm.any_match(&args[0], true).map(Value::Bool);
+    "ascii"("x") 1 |vm, args| Ok(Value::str(crate::format::ascii(&vm.repr(&args[0])?)));
+    "bin"("number") 1 |_, args| in_radix(&args[0], "0b", 2);
     "callable"("x") 1 |_, args| Ok(Value::Bool(is_callable(&args[0])));
     "chr"("code") 1 chr;
     "classmethod"("function") 1 |_, args| Ok(descriptor(DescriptorKind::Class, &args[0]));
     "divmod"("a", "b") 2 divmod;
     "enumerate"("iterable", "start") 1 enumerate;
+    "exit"("code") 0 |vm, args| Err(crate::system::exit_error(vm, given(args, 0)));
     "filter"("function", "iterable") 2 filter;
+    "format"("value", "spec") 1 |vm, args| {
+        let spec = option(args, 1).map(|spec| text(spec, "format()")).transpose()?;
+        vm.format(&args[0], false, spec.as_deref().map_or("", |spec| spec)).map(Value::str)
+    };
     "getattr"("object", "name", "default") 2 getattr;
     "hasattr"("object", "name") 2 |vm, args| {
         Ok(Value::Bool(getattr(vm, args).is_ok()))
     };
     "hash"("x") 1 |_, args| Ok(Value::Int(hash_value(&args[0])?.cast_signed()));
+    "hex"("number") 1 |_, args| in_radix(&args[0], "0x", 16);
     "id"("x") 1 |_, args| Ok(Value::Int(identity(&args[0])));
     "input"("prompt") 0 input;
     "isinstance"("object", "kind") 2 |_, args| {
@@ -53,7 +65,10 @@ static FUNCTIONS: &[Native] = natives! {
     "iter"("x") 1 |vm, args| vm.get_iter(&args[0]);
     "len"("x") 1 |vm, args| vm.length(&args[0]).map(Value::Int);
     "next"("iterator", "default") 1 next;
+    "oct"("number") 1 |_, args| in_radix(&args[0], "0o", 8);
+    "open"("file", "mode", "buffering", "encoding", "errors", "newline") 1 crate::stream::open;
     "ord"("char") 1 ord;
+    "quit"("code") 0 |vm, args| Err(crate::system::exit_error(vm, given(args, 0)));
     "pow"("base", "exponent", "modulus") 2 pow;
     "property"("function") 1 |_, args| Ok(descriptor(DescriptorKind::Property, &args[0]));
     "repr"("x") 1 |vm, args| vm.repr(&args[0]).map(Value::str);
@@ -71,6 +86,27 @@ static FUNCTIONS: &[Native] = natives! {
     "sum"("iterable", "start") 1 sum;
     "super"() 0 |_, _| Err(raise("RuntimeError", "super() must be used directly inside a method"));
 };
+
+/// Text of an integer in another base, as `hex`, `oct`, and `bin` give it.
+fn in_radix(value: &Value, prefix: &str, radix: u32) -> Result {
+    let number = match value.number() {
+        Some(Number::Int(number)) => BigInt::from(number),
+        Some(Number::Big(number)) => number.as_ref().clone(),
+        _ => {
+            return Err(type_error(format!(
+                "'{}' object cannot be interpreted as an integer",
+                value.type_name()
+            )));
+        }
+    };
+    let sign = if number.sign() == Sign::Minus {
+        "-"
+    } else {
+        ""
+    };
+    let digits = number.magnitude().to_str_radix(radix);
+    Ok(Value::str(format!("{sign}{prefix}{digits}")))
+}
 
 const fn variadic(
     name: &'static str,
@@ -94,7 +130,7 @@ static VARIADIC: &[Native] = &[
     variadic("min", &["key", "default"], |vm, args| {
         extreme(vm, args, "min", BinaryOp::Lt)
     }),
-    variadic("print", &["sep", "end", "flush"], print),
+    variadic("print", &["sep", "end", "flush", "file"], print),
     variadic("zip", &[], |vm, args| {
         let iterators = args
             .iter()
@@ -111,6 +147,10 @@ static CONSTRUCTORS: &[(BuiltinType, Native)] = &[
             Some(value) => vm.truthy(value).map(Value::Bool),
             None => Ok(Value::Bool(false)),
         }),
+    ),
+    (
+        BuiltinType::Bytes,
+        construct("bytes", &["source", "encoding"], crate::bytes::construct),
     ),
     (
         BuiltinType::Dict,
@@ -229,6 +269,15 @@ pub fn constructor(kind: BuiltinType) -> Option<&'static Native> {
         .iter()
         .find(|(known, _)| *known == kind)
         .map(|(_, native)| native)
+        .or_else(|| datetime::constructor(kind))
+        .or_else(|| {
+            let functions = match kind {
+                BuiltinType::Client | BuiltinType::Request => http::FUNCTIONS,
+                BuiltinType::Pool => postgres::FUNCTIONS,
+                _ => return None,
+            };
+            functions.iter().find(|native| native.name == kind.name())
+        })
 }
 
 /// Returns an argument unless it was omitted.
@@ -289,6 +338,8 @@ fn identity(value: &Value) -> i64 {
         Value::Dict(value) | Value::Set(value) => Rc::as_ptr(value).addr(),
         Value::Tuple(value) => Rc::as_ptr(value).addr(),
         Value::Str(value) => Rc::as_ptr(value).addr(),
+        Value::Bytes(value) => Rc::as_ptr(value).addr(),
+        Value::Moment(value) => Rc::as_ptr(value).addr(),
         Value::Function(value) => Rc::as_ptr(value).addr(),
         Value::Instance(value) => Rc::as_ptr(value).addr(),
         Value::Class(value) => Rc::as_ptr(value).addr(),
@@ -374,18 +425,22 @@ fn input(vm: &mut Vm, args: &[Value]) -> Result {
 /// Implements `isinstance`. Type names are accepted as strings too.
 pub fn is_instance(value: &Value, kind: &Value) -> Result<bool> {
     Ok(match kind {
-        Value::Type(BuiltinType::Object) => true,
-        // `bool` is a subtype of `int`.
-        Value::Type(BuiltinType::Int) => {
-            matches!(value.builtin_type(), BuiltinType::Int | BuiltinType::Bool)
-        }
-        Value::Type(kind) => value.builtin_type() == *kind,
+        Value::Type(kind) => value.builtin_type().is_a(*kind),
         Value::Class(class) => match value {
             Value::Instance(instance) => instance.class.inherits(class),
             _ => false,
         },
         Value::Tuple(kinds) => {
             for kind in kinds.iter() {
+                if is_instance(value, kind)? {
+                    return Ok(true);
+                }
+            }
+            false
+        }
+        Value::None => matches!(value, Value::None),
+        Value::Generic(generic) if generic.base.is_none() => {
+            for kind in &generic.args {
                 if is_instance(value, kind)? {
                     return Ok(true);
                 }
@@ -411,11 +466,7 @@ fn issubclass(_: &mut Vm, args: &[Value]) -> Result {
     match &args[0] {
         Value::Class(class) => inherits(class, &args[1]).map(Value::Bool),
         Value::Type(kind) => Ok(Value::Bool(match &args[1] {
-            Value::Type(BuiltinType::Object) => true,
-            Value::Type(BuiltinType::Int) => {
-                matches!(kind, BuiltinType::Int | BuiltinType::Bool)
-            }
-            Value::Type(base) => kind == base,
+            Value::Type(base) => kind.is_a(*base),
             _ => false,
         })),
         _ => Err(type_error("issubclass() arg 1 must be a class")),
@@ -522,15 +573,44 @@ fn round_tens(vm: &mut Vm, value: &Value, digits: u64) -> Result {
 
 fn sum(vm: &mut Vm, args: &[Value]) -> Result {
     let mut total = given(args, 1).cloned().unwrap_or(Value::Int(0));
-    let iterator = vm.iterator(&args[0])?;
-    while let Some(item) = vm.next(&iterator)? {
-        total = match (&total, &item) {
-            (Value::Int(a), Value::Int(b)) if let Some(sum) = a.checked_add(*b) => Value::Int(sum),
-            (Value::Float(a), Value::Float(b)) => Value::Float(a + b),
-            _ => vm.binary(BinaryOp::Add, &total, &item)?,
-        };
+    if matches!(total, Value::Str(_)) {
+        return Err(type_error("sum() cannot add strings, use \"\".join()"));
     }
-    Ok(total)
+    let iterator = vm.iterator(&args[0])?;
+    // Rounding error of a float total, added back at the end as CPython does.
+    let mut lost = 0.0;
+    while let Some(item) = vm.next(&iterator)? {
+        let added = match (&total, &item) {
+            (Value::Int(a), Value::Int(b)) if let Some(sum) = a.checked_add(*b) => {
+                total = Value::Int(sum);
+                continue;
+            }
+            (Value::Float(_), Value::Float(b)) => Some(*b),
+            (Value::Float(_), Value::Int(b)) => Some(*b as f64),
+            _ => None,
+        };
+        if let (Value::Float(a), Some(b)) = (&total, added) {
+            let sum = a + b;
+            lost += if a.abs() >= b.abs() {
+                (a - sum) + b
+            } else {
+                (b - sum) + a
+            };
+            total = Value::Float(sum);
+        } else {
+            total = vm.binary(BinaryOp::Add, &compensated(total, lost), &item)?;
+            lost = 0.0;
+        }
+    }
+    Ok(compensated(total, lost))
+}
+
+/// Adds a collected rounding error to a float total.
+fn compensated(total: Value, lost: f64) -> Value {
+    match total {
+        Value::Float(total) if lost != 0.0 && lost.is_finite() => Value::Float(total + lost),
+        total => total,
+    }
 }
 
 fn extreme(vm: &mut Vm, args: &[Value], name: &str, op: BinaryOp) -> Result {
@@ -561,7 +641,7 @@ fn extreme(vm: &mut Vm, args: &[Value], name: &str, op: BinaryOp) -> Result {
 }
 
 fn print(vm: &mut Vm, args: &[Value]) -> Result {
-    let (options, items) = args.split_at(3);
+    let (options, items) = args.split_at(4);
     let piece = |index: usize, default: &str| -> Result<String> {
         option(options, index).map_or_else(
             || Ok(default.to_string()),
@@ -570,22 +650,33 @@ fn print(vm: &mut Vm, args: &[Value]) -> Result {
     };
     let separator = piece(0, " ")?;
     let end = piece(1, "\n")?;
+    let flush = option(options, 2).is_some_and(Value::is_truthy);
+    if let Some(file) = option(options, 3) {
+        crate::stream::print_to(vm, file, items, (&separator, &end), flush)?;
+        return Ok(Value::None);
+    }
+    let line = print_line(vm, items, &separator, &end)?;
+    vm.output.write(&line);
+    if flush {
+        vm.output.flush();
+    }
+    Ok(Value::None)
+}
+
+/// Joins the items of `print` and its end.
+pub fn print_line(vm: &mut Vm, items: &[Value], separator: &str, end: &str) -> Result<String> {
     let mut line = String::new();
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
-            line.push_str(&separator);
+            line.push_str(separator);
         }
         match item {
             Value::Str(text) => line.push_str(text),
             item => line.push_str(&vm.str(item)?),
         }
     }
-    line.push_str(&end);
-    vm.output.write(&line);
-    if option(options, 2).is_some_and(Value::is_truthy) {
-        vm.output.flush();
-    }
-    Ok(Value::None)
+    line.push_str(end);
+    Ok(line)
 }
 
 fn range(_: &mut Vm, args: &[Value]) -> Result {
@@ -602,6 +693,52 @@ fn range(_: &mut Vm, args: &[Value]) -> Result {
     Ok(Value::Range(Rc::new(Range { start, stop, step })))
 }
 
+/// Reads an integer as `int(text, base)` does: spaces around it, a sign, a prefix such as `0x`,
+/// single underscores between digits, and decimal digits of any script.
+fn parse_int(text: &str, base: u32) -> Option<BigInt> {
+    let text = text.trim_matches(methods::is_space);
+    let (negative, body) = match text.strip_prefix('-') {
+        Some(body) => (true, body),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let prefix = body.get(..2).and_then(|prefix| match prefix {
+        "0x" | "0X" => Some(16),
+        "0o" | "0O" => Some(8),
+        "0b" | "0B" => Some(2),
+        _ => None,
+    });
+    let (radix, body) = match prefix {
+        Some(radix) if base == 0 || base == radix => {
+            let digits = &body[2..];
+            (radix, digits.strip_prefix('_').unwrap_or(digits))
+        }
+        _ => (if base == 0 { 10 } else { base }, body),
+    };
+    let mut digits = Vec::with_capacity(body.len());
+    // An underscore must stand between two digits.
+    let mut after_digit = false;
+    for char in body.chars() {
+        if char == '_' && after_digit {
+            after_digit = false;
+            continue;
+        }
+        let digit = char
+            .to_digit(36)
+            .or_else(|| methods::decimal_value(char))
+            .filter(|digit| *digit < radix)?;
+        digits.push(u8::try_from(digit).ok()?);
+        after_digit = true;
+    }
+    // Like a literal of the language, a text without a base has no zeros in front.
+    let zeros = base == 0 && prefix.is_none() && digits.len() > 1 && digits[0] == 0;
+    // The bound keeps conversion time reasonable for untrusted input.
+    if !after_digit || digits.len() > 10_000 || zeros && digits.iter().any(|digit| *digit != 0) {
+        return None;
+    }
+    let sign = if negative { Sign::Minus } else { Sign::Plus };
+    BigInt::from_radix_be(sign, &digits, radix)
+}
+
 fn int(_: &mut Vm, args: &[Value]) -> Result {
     let Some(value) = args.first() else {
         return Ok(Value::Int(0));
@@ -610,17 +747,12 @@ fn int(_: &mut Vm, args: &[Value]) -> Result {
         let base = given(args, 1).map_or(Ok(10), |base| integer(base, "int()"))?;
         let base = u32::try_from(base)
             .ok()
-            .filter(|base| (2..=36).contains(base))
-            .ok_or_else(|| value_error("int() base must be between 2 and 36"))?;
-        let digits = text.trim().replace('_', "");
-        // The bound keeps conversion time reasonable for untrusted input.
-        let parsed = (digits.len() <= 10_000)
-            .then(|| BigInt::parse_bytes(digits.as_bytes(), base))
-            .flatten();
-        return parsed.map(Value::big).ok_or_else(|| {
+            .filter(|base| matches!(base, 0 | 2..=36))
+            .ok_or_else(|| value_error("int() base must be >= 2 and <= 36, or 0"))?;
+        return parse_int(text, base).map(Value::big).ok_or_else(|| {
             value_error(format!(
-                "invalid literal for int(): {}",
-                crate::format::str_repr(&text.chars().take(100).collect::<String>())
+                "invalid literal for int() with base {base}: {}",
+                crate::format::str_repr(&text.chars().take(200).collect::<String>())
             ))
         });
     }
@@ -680,6 +812,11 @@ fn dict(vm: &mut Vm, args: &[Value]) -> Result {
 
 impl Vm {
     fn absolute(&mut self, value: &Value) -> Result {
+        if let Value::Moment(moment) = value
+            && let Some(result) = datetime::absolute(moment)
+        {
+            return Ok(result);
+        }
         match value.number() {
             Some(Number::Float(number)) => Ok(Value::Float(number.abs())),
             Some(number) if number.compare(&Number::Int(0)) == Some(Ordering::Less) => {

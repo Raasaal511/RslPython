@@ -1,0 +1,38 @@
+ERROR:root:failed
+ValueError: bad sum
+  at pay (<string>:17)
+  at pay (<string>:18)
+  at <module> (<string>:30)
+ERROR:root:in a function that the handler calls
+ZeroDivisionError: division by zero
+  at <module> (<string>:35)
+ERROR:root:the outer one again
+ValueError: bad sum
+  at pay (<string>:17)
+  at pay (<string>:18)
+  at <module> (<string>:30)
+ERROR:root:raised again
+ValueError: bad sum
+  at pay (<string>:17)
+  at again (<string>:22)
+  at <module> (<string>:41)
+ERROR:root:in __exit__
+ValueError: bad sum
+  at pay (<string>:17)
+  at <module> (<string>:46)
+ERROR:root:nothing is handled here
+ERROR:root:an object
+ValueError: bad sum
+  at pay (<string>:17)
+  at pay (<string>:18)
+  at <module> (<string>:30)
+ERROR:root:%d apples ['two'] (cannot format: %d format: a real number is required, not str)
+ERROR:root:%s and %s ['1'] (cannot format: not enough arguments for format string)
+ERROR:root:%s ['1', '2'] (cannot format: not all arguments converted during string formatting)
+ERROR:root:%y ['1'] (cannot format: unsupported format character 'y' (0x79) at index 1)
+ERROR:root:<Broken: str() raised ValueError>
+- no such field
+ValueError unknown level 'LOUD', expected one of DEBUG, INFO, WARNING, ERROR, CRITICAL
+TypeError level must be int or str, found float
+ValueError json=True has its own format, so format and datefmt do not apply
+OSError cannot write /no/such/directory/log

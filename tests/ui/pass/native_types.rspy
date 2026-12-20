@@ -1,0 +1,27 @@
+# Types of native objects work in annotations and in `isinstance`, and create the objects.
+import http
+from http import Client, Request, Response
+from postgres import Pool, Transaction
+
+
+def describe(client: Client, response: Response | None) -> str:
+    return f"{client} {response}"
+
+
+def save(pool: Pool) -> None:
+    print(pool)
+
+
+client = Client("http://localhost:1")
+print(describe(client, None), isinstance(client, Client), isinstance(client, Request))
+print(http.Client, Response, Transaction, type(client) is http.Client)
+print(isinstance(Request("GET", "http://localhost:1"), http.Request))
+wrong = client
+try:
+    save(wrong)
+except TypeError as error:
+    print(error)
+try:
+    Response()
+except TypeError as error:
+    print(error)

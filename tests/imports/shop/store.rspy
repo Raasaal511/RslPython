@@ -1,0 +1,12 @@
+from shop.models import User
+
+saved: list[User] = []
+
+
+def save(user):
+    user.saved = True
+    saved.append(user)
+
+
+def first() -> User:
+    return saved[0]

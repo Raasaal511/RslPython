@@ -1,0 +1,52 @@
+import time
+
+
+class Resource:
+    def __init__(self, name, hides=False):
+        self.name = name
+        self.hides = hides
+
+    async def __aenter__(self):
+        await time.sleep(0.001)
+        print("open", self.name)
+        return self
+
+    async def __aexit__(self, kind, value, trace):
+        await time.sleep(0.001)
+        print("close", self.name, value)
+        return self.hides
+
+
+async def both():
+    async with Resource("a") as a, Resource("b") as b:
+        return a.name + b.name
+
+
+async def loop():
+    for n in range(3):
+        async with Resource(n):
+            if n == 0:
+                continue
+            break
+    async with Resource("hides", True):
+        raise ValueError("gone")
+    print("after")
+
+
+async def fails():
+    async with Resource("outer"):
+        async with Resource("inner"):
+            raise ValueError("kept")
+
+
+async def forgets():
+    time.sleep(0)
+
+
+print(both())
+loop()
+for work in [fails, forgets]:
+    try:
+        work()
+    except Exception as err:
+        print(type(err).__name__, err)

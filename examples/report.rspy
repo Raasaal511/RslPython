@@ -1,0 +1,68 @@
+"""Counts the requests of a server log.
+
+Usage: rslpython examples/report.rspy LOG [REPORT]
+
+Without arguments the program reads a small log of its own.
+"""
+
+import os.path
+import re
+import sys
+from dataclasses import dataclass, field
+
+LINE = re.compile(r'(?P<method>[A-Z]+) (?P<path>\S+) (?P<status>\d{3}) (?P<ms>\d+(?:\.\d+)?)ms')
+
+SAMPLE = """\
+2026-12-20 10:00:01 GET /users 200 12.5ms
+2026-12-20 10:00:02 GET /users/7 404 3ms
+2026-12-20 10:00:02 worker 3 started
+2026-12-20 10:00:04 POST /users 201 40.25ms
+2026-12-20 10:00:09 GET /users/12 200 5.5ms
+"""
+
+
+@dataclass
+class Route:
+    count: int = 0
+    errors: int = 0
+    times: list[float] = field(default_factory=list)
+
+
+def collect(lines) -> dict[str, Route]:
+    routes: dict[str, Route] = {}
+    for line in lines:
+        found = LINE.search(line)
+        if found is None:
+            continue
+        # `/users/7` and `/users/12` are one route.
+        path = re.sub(r"/\d+", "/:id", found["path"])
+        route = routes.setdefault(f"{found['method']} {path}", Route())
+        route.count += 1
+        route.errors += int(found["status"]) >= 400
+        route.times.append(float(found["ms"]))
+    return routes
+
+
+def write(routes: dict[str, Route], file) -> None:
+    for name, route in sorted(routes.items()):
+        average = sum(route.times) / len(route.times)
+        print("%-20s %4d  errors %d  %.1f ms" % (name, route.count, route.errors, average), file=file)
+
+
+def main() -> None:
+    source, *rest = sys.argv[1:] or [""]
+    if source and not os.path.exists(source):
+        sys.exit(f"no such file: {source}")
+    if source:
+        with open(source) as file:
+            routes = collect(file)
+    else:
+        routes = collect(SAMPLE.splitlines())
+    if rest:
+        with open(rest[0], "w") as file:
+            write(routes, file)
+    else:
+        write(routes, sys.stdout)
+
+
+main()

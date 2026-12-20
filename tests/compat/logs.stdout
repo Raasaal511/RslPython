@@ -1,0 +1,25 @@
+shown without settings: 1
+INFO    |app.db|17|work|from a function|020
+DEBUG   |app.db|18|work|from a comprehension 0|010
+DEBUG   |app.db|18|work|from a comprehension 1|010
+DEBUG   |app.db|22|<module>|no arguments: 100% and %s|010
+INFO    |app.db|23|<module>|text 'text' 7 1    42|42   |00042|+42|020
+INFO    |app.db|24|<module>|1.500000 2.35    3.142|2.2     |1.234568e+04 0.0001 1E+20 2|020
+INFO    |app.db|25|<module>|ff FF 0xff 10 0o10 abc|     right|left      |%|020
+INFO    |app.db|26|<module>|[1] and 002|020
+INFO    |app.db|27|<module>|{'not': 'text'}|020
+INFO    |app.db|28|<module>|None|020
+WARNING |app.db|29|<module>|('one', 'tuple')|030
+WARNING |app.db|30|<module>|with extra|030
+Level 25|app.db|31|<module>|own level|025
+CRITICAL|app.db|32|<module>|critical|050
+CRITICAL|root|33|<module>|root message|050
+ERROR   |app.db|38|<module>|the parent allows errors|040
+INFO    |app.db|40|<module>|an own level wins over the parent|020
+INFO    |root|43|<module>|20 False True|020
+INFO    |root|44|<module>|True app.db.x|020
+INFO    |root|45|<module>|WARNING Level 31 app|020
+INFO    |root|46|<module>|<Logger app.db (INFO)>|020
+INFO:app.db:default format
+ada a field of the message
+ada unknown level

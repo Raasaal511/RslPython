@@ -1,0 +1,22 @@
+from dataclasses import dataclass
+
+
+@dataclass
+class User:
+    name: str
+
+    def greet(self, times: int) -> str:
+        return f"hi {self.nmae} " * times
+
+
+user = User("Ada")
+
+
+def show():
+    print(user.gret(1))
+    print(user.greet())
+    print(user.greet("twice"))
+    print(user.greet(1, loud=True))
+
+
+show()

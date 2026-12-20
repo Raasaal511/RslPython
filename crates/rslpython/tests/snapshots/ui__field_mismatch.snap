@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0202] Error: field `balance` of `Account` is `int`, found `str`
+   ╭─[ field_mismatch.rspy:6:19 ]
+   │
+ 6 │ account.balance = "ten"
+   │                   ──┬──  
+   │                     ╰──── field `balance` of `Account` is `int`, found `str`
+───╯

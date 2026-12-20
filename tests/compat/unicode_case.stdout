@@ -1,0 +1,30 @@
+SS ǅ Ǆ ǆ Ǆ False True False
+ας οδος οδος Σ Σ Σ Σα i̇ I
+True FF Fi ΑΙ ᾼ ᾳ J̌
+àéîõü ÀÉÎÕÜ àéîÕÜ strasse σασ fi
+True False True True True ǅa
+True True True True True True
+True False True True False True True
+False False True True False False
+i̇stanbul ǅungla ǅ Αβγ Ssa Ssa
+ǅemal ǅa A1ǅ Hello-World ǅ ǅ ǅ ǅ Ǆ
+True True False True False
+1 2 ǅǅǆǅǅ ééǆx 00x
+False True True True
+True True False True True
+53 '5' True True True False True True
+1635 '٣' True True True False True True
+178 '²' False True True False True True
+189 '½' False False True False True True
+8551 'Ⅷ' False False True False True True
+22235 '四' False False True True True True
+170 'ª' False False False True True True
+233 'é' False False False True True True
+453 'ǅ' False False False True True True
+12540 'ー' False False False True True True
+769 '́' False False False False False True
+8203 '\u200b' False False False False False False
+160 '\xa0' False False False False False False
+57344 '\ue000' False False False False False False
+917505 '\U000e0001' False False False False False False
+128512 '😀' False False False False False True

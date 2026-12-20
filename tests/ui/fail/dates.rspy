@@ -1,0 +1,25 @@
+import datetime as d
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+
+@dataclass
+class Event:
+    start: datetime
+    data: bytes
+
+
+def show(event: Event, day: date):
+    print(event.start.yaer)
+    print(event.start.format("%Y"))
+    print(datetime.current())
+    print(d.date.yesterday())
+    print(event.data.encode())
+    day = datetime.now()
+    name: str = event.start - event.start
+    rest: timedelta = event.start - event.start
+    event.data = "text"
+
+
+show(Event(date(2024, 1, 1), b""), "2024-01-01")
+when: datetime.date = date(2024, 1, 1)

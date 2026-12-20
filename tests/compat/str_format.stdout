@@ -1,0 +1,29 @@
+a and b x y x ba
+k=2 7-8 v
+3,4   3| 20 9
+    a|b    |  c  | 00042 ff 10 101 3.14
+ab    |  2.50| x   | ***mid*** 1,234,567
+'q' q '\xe9'    'r'|   12| '\n'
+{} {5} }{ {literal} a{b}c no fields
+1.5 None True      P P [1, 'a']
+abc   z 1.234568e+04 25.000000%
+mapped 12
+4-3 z ok
+q  | ok2 +5  5
+['list'] ok3 Point
+Replacement index 1 out of range for positional args tuple
+Replacement index 0 out of range for positional args tuple
+'a'
+Single '{' encountered in format string
+Single '}' encountered in format string
+expected '}' before end of string
+Unknown conversion specifier x
+unmatched '{' in format spec
+expected ':' after conversion specifier
+cannot switch from automatic field numbering to manual field specification
+cannot switch from manual field specification to automatic field numbering
+list index out of range
+expected '}' before end of string
+Empty attribute in format string
+Max string recursion exceeded
+'k'

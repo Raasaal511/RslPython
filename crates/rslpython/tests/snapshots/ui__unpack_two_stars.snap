@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0103] Error: multiple starred expressions in assignment
+   ╭─[ unpack_two_stars.rspy:1:8 ]
+   │
+ 1 │ a, *b, *c = [1, 2, 3]
+   │        ─┬  
+   │         ╰── multiple starred expressions in assignment
+───╯

@@ -1,0 +1,109 @@
+# The % operator on text, with conversions, flags, widths, precisions, and errors.
+
+def show(template, value):
+    try:
+        print(repr(template % value))
+    except Exception as err:
+        print(type(err).__name__, err)
+
+
+class Named:
+    def __init__(self, text):
+        self.text = text
+
+    def __str__(self):
+        return f"named {self.text}"
+
+    def __mod__(self, other):
+        return f"mod {other!r}"
+
+    def __rmod__(self, other):
+        return f"rmod {other!r}"
+
+
+print("%s is %d" % ("x", 5))
+print("%(a)s|%(b)05.1f" % {"a": 1, "b": 2.25})
+print("%5s|%-5s|%.2s|" % ("ab", "cd", "efgh"))
+print("%*d|%-*d|%.*f|" % (4, 7, 4, 7, 2, 3.14159))
+print("%c%c%c" % (65, "b", True))
+print("%a %r %s" % ("é\n", "é\n", "é\n"))
+print("%s" % Named("n"), "%s" % (Named("m"),))
+print("%s" % {"a": 1}, "%(a)s" % {"a": [1]}, "%s" % [1, "2"])
+print(Named("y") % "%s")
+print("%d%%" % 50, "%%" % ())
+print("%%|%%%%" % ())
+print("%s%s" % (1, 2), "%i %u" % (True, 2))
+print("%x %X %o %#x %#X %#o %#o" % (255, 255, 8, 255, 255, 8, 0))
+print("%x %o" % (-255, -8), "%+x % x" % (255, 255))
+print("%#.3x|%.0d|%.0x|%+.0d|" % (255, 0, 0, 0))
+print("%f %F %e %E %g %G" % (1.5, 1.5, 12345.678, 0.0001, 1e20, 1e-5))
+print("%.0f %.1f %.2f %.0f" % (2.5, 0.25, 2.675, 0.5))
+print("%+f % f %+.2e" % (1.5, 1.5, -2.5))
+print("%010.2f|%-10.2f|%010d|%-010d|" % (-1.5, -1.5, -5, -5))
+print("%05d|%+05d|%-05d|%05.3d|" % (-5, 5, 5, 5))
+print("%05s|%05c|%05x|" % ("ab", 65, 255))
+print("%#g %#.3g %#f %#.0f %#.0e %#e" % (1.0, 100.0, 1.5, 1.0, 1.0, 1.5))
+print("%#g %#g %g %.3g %.0g" % (0.0, 1.5, 0.0, 1e-5, 123.0))
+print("%d %d %d" % (3.9, -3.9, 10**30), "%d" % (10**400))
+print("%f %e" % (10**30, 10**30), "%g" % 10**30)
+print("%x %o %X" % (10**30, 10**30, 10**30))
+print("%s %r" % (10**30, 10**30), "%5.3s|" % 10**30)
+print("%5.2s|%-6.2s|%.0s|" % (3, "abcdef", "abc"))
+print("%*s|%-*s|%*s|" % (-4, "a", -4, "a", 3, "abcdef"))
+print("%.*s|%.*f|%.*d|" % (-1, "abc", -1, 1.25, 3, 3))
+print("%*.*e|" % (10, 3, 12345.678))
+print("%ld %hd %Lf %lf" % (1, 2, 3.0, 1.5))
+print("%+c|%-5c|%.3c|" % (65, 66, 67))
+print("%.3f|%f|%e|%g" % (1e300, float("inf"), float("nan"), float("-inf")))
+print("%05f|%05f|%+f|%+f|%F|%E|%G" % (float("inf"), float("-inf"), float("nan"), float("inf"), float("inf"), float("-inf"), float("nan")))
+print("%f|%f" % (-float("nan"), -0.0))
+print("%.5x|%#.5x|%020.3x|" % (-255, -255, -255))
+print("%a|%a|%a" % ("é", "\U0001F600\u0100", [1, "é"]))
+print("%10.3a|%-3a|" % ("é", "é"))
+print("%c" % "é", "%c" % 0x1F600, "%r" % None, "%s" % None)
+
+cases = [
+    "%d", "%i", "%u", "%x", "%X", "%o", "%e", "%E", "%f", "%F", "%g", "%G",
+    "%c", "%r", "%s", "%a", "%.0d", "%.3x", "%.0e", "%.3f", "%.0g", "%-8.2f|",
+    "%+05d", "% 5x", "%#8o", "%#-8x|", "%08.3f", "% 08.3e", "%-+6.1g|", "%5%",
+    "%y", "%5y", "%.2y", "%", "%5", "abc%", "%(a)s", "%(a)d", "%()s", "%(a", "%(a)",
+    "%s %s", "%s", "%(a)s %s", "%s|%(a)s", "%(a)s|%s", "%(b)s", "%(a)s|%(a)s",
+    "%.*d", "%*s", "%-*s|", "%0*d", "%(a)*d", "%*c", "%1$s", "%s%", "%%%s",
+    "%.", "%-", "%99999999999999999999999d", "%.99999999999999999999999f",
+]
+values = [0, -1, 5, 255, 10**30, 3.5, -0.0, 1e20, 1e-5, float("inf"), float("nan"),
+          True, "abc", "", "é", None, [1, 2], {"a": 1}, b"ab", (), (1, 2)]
+for template in cases:
+    for value in values:
+        show(template, value)
+        show(template, (value,))
+    show(template, (1, 2))
+    show(template, (1, 2, 3))
+
+stars = [
+    ("%*d", (4,)), ("%-*d|", (4,)), ("%*d", (-4,)), ("%.*f", (2,)), ("%.*f", (-1,)),
+    ("%*.*f", (8, 2)), ("%*.*f", (-8, -2)), ("%*s", (4,)), ("%*d", (2.0,)), ("%*d", ("x",)),
+    ("%*d", (True,)), ("%*d", (10**30,)), ("%.*d", (3,)), ("%*c", (3,)), ("%0*d", (5,)),
+    ("%*d %d", (3, 4)), ("%*d", ({"a": 1},)), ("%.*f", (-10**30,)), ("%.*f", (2**40,)),
+    ("%*d", (2**63,)), ("%.*d", (-7,)), ("%*d", (None,)), ("%*.*f", (4, 1.5)),
+]
+for template, prefix in stars:
+    for value in values:
+        show(template, prefix + (value,))
+
+keyed = ["%(a)*d|", "%*d|", "%(a)s|%*d|", "%(a)s %(b)r", "%s|%(a)s", "%(a)s|%s", "%(a)s|%(a)d"]
+for template in keyed:
+    for value in values:
+        show(template, {"a": 3, "b": value})
+        show(template, {"a": value})
+show("%(a)s", [1])
+print("%s" % Named("z"))
+show("%ll", 1)
+show("%hhd", 1)
+show("%ld|%hd|%Lf|%lx", (1, 2, 3.0, 255))
+text = "%s-%d"
+text %= ("a", 2)
+print(text)
+number = "%s"
+number %= 5
+print(number)

@@ -1,0 +1,32 @@
+<class 'list'> True True
+True True
+True
+None None 3 text 1180591620717411303424 True
+(1, 2) -1 0
+bare None ()
+seven 7 (7,)
+two (1, 2) (1, 2)
+True False
+4 ['finally', 'SystemExit']
+bare except
+enter
+exit SystemExit
+caught 2
+cleanup
+again 5
+False None None d
+True one one one
+two True True
+True True True
+two four
+four gone False
+dict two
+two
+False None None
+KeyError 'RSLPY_SYSTEM_TEST'
+KeyError 'RSLPY_SYSTEM_TEST'
+KeyError 'RSLPY_SYSTEM_TEST'
+TypeError str expected, not int
+TypeError str expected, not int
+True True True
+True True True

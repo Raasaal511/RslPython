@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0308] Error: ValueError: [1].price: expected `int`, found `str`
+    ╭─[ json_field.rspy:10:1 ]
+    │
+ 10 │ json.loads('[{"price": 1}, {"price": "2"}]', list[Item])
+    │ ────────────────────────────┬───────────────────────────  
+    │                             ╰───────────────────────────── ValueError: [1].price: expected `int`, found `str`
+────╯

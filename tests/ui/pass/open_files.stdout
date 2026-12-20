@@ -1,0 +1,25 @@
+ValueError mode '+' is not supported, open a file for reading or for writing
+ValueError mode '+' is not supported, open a file for reading or for writing
+ValueError mode '+' is not supported, open a file for reading or for writing
+ValueError mode '+' is not supported, open a file for reading or for writing
+ValueError mode '+' is not supported, open a file for reading or for writing
+ValueError mode '+' is not supported, open a file for reading or for writing
+ValueError Must have exactly one of create/read/write/append mode and at most one plus
+LookupError unknown error handler name 'no-such-handler'
+LookupError unknown encoding: utf-16; use utf-8, ascii, or latin-1
+<_io.TextIOWrapper name='PATH' mode='w' encoding='UTF-8'> UTF-8
+<_io.BufferedReader name='PATH'>
+a
+b
+['c\n']
+True
+TypeError cannot send `TextIOWrapper` to another worker
+[0]
+<_io.TextIOWrapper name='<stdout>' mode='w' encoding='utf-8'> <_io.TextIOWrapper name='<stderr>' mode='w' encoding='utf-8'> <_io.TextIOWrapper name='<stdin>' mode='r' encoding='utf-8'>
+<stdout> w False True False True False
+written through stdout
+23 0 None
+print to stdout object
+two+values|
+OSError not readable
+OSError not writable

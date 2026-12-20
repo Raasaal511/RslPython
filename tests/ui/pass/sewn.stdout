@@ -1,0 +1,40 @@
+3.1.0 {'title': 'A <b> & c', 'version': '0.1.0'}
+get / Index ['200']
+    null
+    {"description": "Success", "content": {"text/plain": {"schema": {"type": "string"}}}}
+post /nodes Add ['201', '400', '415', '422']
+    null
+    null
+get /nodes/{id} One event ['200', '422']
+    [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}, {"name": "day", "in": "query", "required": true, "schema": {"type": "string", "format": "date"}}, {"name": "size", "in": "query", "required": false, "schema": {"type": "number", "default": 1.5}}, {"name": "deep", "in": "query", "required": false, "schema": {"anyOf": [{"type": "boolean"}, {"type": "null"}]}}]
+    {"description": "Success", "content": {"application/json": {"schema": {"anyOf": [{"$ref": "#/components/schemas/Event"}, {"type": "null"}]}}}}
+put /nodes/{id} Raw ['200', '400', '415', '422']
+    null
+    {"description": "Success", "content": {"application/json": {"schema": {"type": "integer"}}}}
+Node {"type": "object", "properties": {"name": {"type": "string"}, "children": {"type": "array", "items": {"$ref": "#/components/schemas/Node"}}, "due": {"anyOf": [{"type": "string", "format": "date"}, {"type": "null"}]}, "number": {"type": "integer"}}, "required": ["name"]}
+Event {"type": "object", "properties": {"at": {"type": "string", "format": "date-time"}, "place": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}], "minItems": 2, "maxItems": 2}, "extra": {"type": "object", "additionalProperties": {"type": "integer"}}}, "required": ["at", "place", "extra"]}
+True
+{'status': 200, 'body': 'hi'}
+{'status': 201, 'body': Node(name='a', children=[Node(name='b', children=[], due=None, number=0)], due=datetime.date(2026, 1, 2), number=0)}
+{'status': 202, 'body': 'later'}
+{'status': 422, 'body': {'error': 'body: children[0].name: expected `str`, found `int`'}}
+{'status': 400, 'body': {'error': 'body is not valid JSON'}}
+{'status': 415, 'body': {'error': 'expected a body of the type application/json'}}
+{'status': 415, 'body': {'error': 'expected a body of the type application/json'}}
+7 datetime.date(2026, 1, 2) 1.5 True
+{'status': 200, 'body': 'null', 'headers': {'Content-Type': 'application/json'}}
+{'status': 422, 'body': {'error': "query: deep: expected `bool | None`, found 'yes'"}}
+{'status': 422, 'body': {'error': 'query: day: the parameter is missing'}}
+{'status': 422, 'body': {'error': "path: id: expected `int`, found 'x'"}}
+{'id': 'x'} [1, 2]
+{'status': 200, 'body': '2', 'headers': {'Content-Type': 'application/json'}}
+{'id': 'x'} None
+{'status': 200, 'body': '0', 'headers': {'Content-Type': 'application/json'}}
+{'status': 405, 'body': {'error': 'method not allowed'}}
+{'status': 404, 'body': {'error': 'not found'}}
+{'status': 404, 'body': {'error': 'not found'}}
+handler `no_id` does not take `id` of the path `/wrong/{id}`
+`node` of handler `bad_query` cannot be read from the URL as `Node`. The body of the request is the parameter `body`
+handler `anything` takes any arguments with `args`, declare them one by one
+a handler must be a function, found `int`
+`Plain` must be a data class to be built from data

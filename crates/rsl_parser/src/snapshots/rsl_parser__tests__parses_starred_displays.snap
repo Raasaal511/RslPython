@@ -1,0 +1,14 @@
+---
+source: crates/rsl_parser/src/lib.rs
+expression: dump(source)
+---
+Expr [1, *xs, 2]
+Expr (*a, *b,)
+Expr (*a,)
+Expr {*a, 1}
+Assign x = (*a, *b,)
+Expr {**d1, "k": 1, **d2}
+For x in (*a, *b,)
+  Pass
+Function f()
+  Return (*a, b,)

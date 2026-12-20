@@ -1,0 +1,237 @@
+6 6 0 False
+None None None True None
+héllo
+wörld
+a
+b
+b'h\xc3\xa9llo\nw\xc3\xb6rld\na\nb\n'
+<_io.TextIOWrapper name='zz_open_files_S_a.tmp' mode='r' encoding='utf-8'> True r False utf-8 True False
+True
+<_io.TextIOWrapper name='zz_open_files_S_a.tmp' mode='r' encoding='utf-8'> True
+<_io.BufferedReader name='zz_open_files_S_a.tmp'> True rb False True False
+AttributeError
+<_io.BufferedWriter name='zz_open_files_S_a.tmp'> ab False True
+rt wt rb wb
+'h' 'él' '' 'lo\nw' 'örld\n\nlast' '' ''
+'héllo\nwörld\n\nlast' ''
+'héllo\n' 'wörld\n' '\n' 'last' '' ''
+['héllo\n', 'wörld\n', '\n', 'last'] ['héllo', 'wörld', '', 'last']
+['héllo\n', 'wörld\n', '\n', 'last'] ['héllo', 'wörld', '', 'last'] 4
+héllo
+ wörld
+ 
+ last none none
+0 'héllo\n'
+1 'wörld\n'
+2 '\n'
+3 'last'
+'' []
+4 héllo
+ True
+{'héllo': 6, 'wörld': 6, '': 1, 'last': 4}
+True True True True 
+b'h\xc3' b'' b'\xa9llo\n' [b'w\xc3\xb6rld\n', b'\n', b'last'] b'' b'' b''
+[b'h\xc3\xa9llo\n', b'w\xc3\xb6rld\n', b'\n', b'last'] [7, 7, 1, 4]
+b'h\xc3\xa9llo\n' b'w\xc3\xb6rld\n' b'\nla' None []
+3 0 3 None
+b'\x00\xff\n\x01\x02\x03ab'
+[b'\x00\xff\n', b'\x01\x02\x03ab']
+FileNotFoundError [Errno 2] No such file or directory: 'zz_open_files_S_c.tmp'
+no error 3
+FileExistsError [Errno 17] File exists: 'zz_open_files_S_c.tmp'
+one
+one-two-three
+'' '' [] []
+b'' [] end
+b'xxxxxy'
+ValueError invalid mode: 'q'
+ValueError Must have exactly one of create/read/write/append mode and at most one plus
+ValueError invalid mode: 'rr'
+ValueError must have exactly one of create/read/write/append mode
+ValueError must have exactly one of create/read/write/append mode
+ValueError can't have text and binary mode at once
+ValueError can't have text and binary mode at once
+ValueError Must have exactly one of create/read/write/append mode and at most one plus
+ValueError Must have exactly one of create/read/write/append mode and at most one plus
+ValueError invalid mode: 'rU'
+ValueError invalid mode: 'rbb'
+ValueError must have exactly one of create/read/write/append mode
+ValueError binary mode doesn't take an encoding argument
+ValueError binary mode doesn't take an errors argument
+ValueError binary mode doesn't take a newline argument
+TypeError open() argument 'mode' must be str, not int
+TypeError expected str, bytes or os.PathLike object, not float
+TypeError 'str' object cannot be interpreted as an integer
+TypeError open() argument 'encoding' must be str or None, not int
+TypeError open() argument 'errors' must be str or None, not int
+TypeError open() argument 'newline' must be str or None, not int
+ValueError illegal newline value: zz
+LookupError
+xxxxxy b'xxxxxy' xxxxxy
+FileNotFoundError [Errno 2] No such file or directory: 'zz_no_such_dir/x.txt'
+FileNotFoundError [Errno 2] No such file or directory: 'zz_no_such_dir/x.txt'
+IsADirectoryError [Errno 21] Is a directory: '.'
+IsADirectoryError [Errno 21] Is a directory: '.'
+IsADirectoryError [Errno 21] Is a directory: '.'
+IsADirectoryError [Errno 21] Is a directory: '.'
+True not writable
+True not readable
+True not readable
+True not readable
+True not readable
+True not readable
+OSError not writable
+OSError not readable
+TypeError write() argument must be str, not bytes
+TypeError write() argument must be str, not int
+TypeError write() argument must be str, not None
+TypeError write() argument must be str, not int
+TypeError
+TypeError argument should be integer or None, not 'str'
+TypeError argument should be integer or None, not 'float'
+TypeError a bytes-like object is required, not 'str'
+TypeError a bytes-like object is required, not 'int'
+OSError write
+OSError read
+OSError read
+TypeError argument should be integer or None, not 'str'
+ False False False
+ValueError I/O operation on closed file
+ValueError I/O operation on closed file
+ValueError I/O operation on closed file
+ValueError I/O operation on closed file
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+no error None
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+ValueError I/O operation on closed file.
+no error None
+ValueError read of closed file
+ValueError readline of closed file
+OSError write
+ValueError I/O operation on closed file.
+ValueError readline of closed file
+no error None
+OSError read
+OSError read
+ValueError write to closed file
+ValueError flush of closed file
+OSError read
+no error None
+True True True True
+False
+True inside
+caught 'boom' True before error
+before error! 
+True True BEFORE ERROR
+True
+True
+ValueError I/O operation on closed file.
+['one\n', 'two\n', 'three\n', 'four\n', '\n', 'five\n', '\n', 'six']
+['one\r\n', 'two\r', 'three\n', 'four\r\n', '\r\n', 'five\n', '\r', 'six']
+['one\r\n', 'two\rthree\n', 'four\r\n', '\r\n', 'five\n', '\rsix']
+['one\r', '\ntwo\r', 'three\nfour\r', '\n\r', '\nfive\n\r', 'six']
+['one\r\n', 'two\rthree\nfour\r\n', '\r\n', 'five\n\rsix']
+'one\ntwo\nthree\nfour\n\nfive\n\nsix' 'one\r\ntwo\rthree\nfour\r\n\r\nfive\n\rsix' 'one\r\ntwo\rthree\nfour\r\n\r\nfive\n\rsix'
+'one\n' 't' 'wo\nt' 'hre' 'e\n'
+'one\r' '\n' 'two\r' 'thr' 'ee'
+b'' [] [] ''
+b'\n' ['\n'] ['\n'] '\n'
+b'\r' ['\n'] ['\r'] '\n'
+b'\r\n' ['\n'] ['\r\n'] '\n'
+b'a' ['a'] ['a'] 'a'
+b'a\r' ['a\n'] ['a\r'] 'a\n'
+b'a\n' ['a\n'] ['a\n'] 'a\n'
+b'a\r\n' ['a\n'] ['a\r\n'] 'a\n'
+b'\r\r' ['\n', '\n'] ['\r', '\r'] '\n\n'
+b'\n\n' ['\n', '\n'] ['\n', '\n'] '\n\n'
+b'\r\n\r\n' ['\n', '\n'] ['\r\n', '\r\n'] '\n\n'
+b'\r\n\n\r' ['\n', '\n', '\n'] ['\r\n', '\n', '\r'] '\n\n\n'
+ValueError illegal newline value: x
+ValueError illegal newline value: 
+
+
+b'a\r\nb\r\n'
+b'a\nb\r\n'
+b'a\nb\r\n'
+b'a\rb\r'
+4 None
+b'a\r\nb\r\nc\r\nd\r\n' 'a\nb\nc\nd\n' 'a\r\nb\r\nc\r\nd\r\n'
+b'x\ry\r\nz\n' ['x\n', 'y\n', 'z\n']
+1 65535 3 30000 4461 0
+True 200000
+100000 15
+[70002, 70002, 70002, 4] [140003, 140003, 140003, 4]
+[65536, 65536, 11] [65537, 65537, 11]
+65536 1 65546 0
+20000 388854 388854 20000
+line 0 
+ line 19999 xxxxxxx
+UnicodeDecodeError 'utf-8' codec can't decode byte 0xff in position 2: invalid start byte
+UnicodeDecodeError 'utf-8' codec can't decode byte 0xff in position 2: invalid start byte
+UnicodeDecodeError 'utf-8' codec can't decode byte 0xff in position 2: invalid start byte
+'ok��\nbad�(\nend�' 'ok\nbad(\nend'
+'okÿþ\nbadÃ(\nendâ©'
+UnicodeDecodeError 'ascii' codec can't decode byte 0xff in position 2: ordinal not in range(128)
+'ok��\nbad�(\nend��' 'ok\nbad(\nend'
+UnicodeDecodeError 'utf-8' codec can't decode byte 0xff in position 2: invalid start byte
+b'caf\xe9 \xf1\n' café ñ
+ café ñ
+ café ñ
+
+UnicodeEncodeError
+''
+b'a?b'
+b'ab'
+b'plain' plain plain
+True utf-8
+b'\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x99\x82 \xc3\xbc' 7 日本語 日本語 🙂
+['日', '本', '語', ' ', '🙂', ' ', 'ü', '', '', '']
+shown
+shown too|
+"a b 3\ncd-e!\n\nNone [1, 2] {'k': (1, 2)}\n"
+ValueError I/O operation on closed file.
+OSError write
+OSError not writable
+AttributeError
+AttributeError
+['to', ' ', 'object', '\n', 'again', '', '<flush>']
+0
+1
+2
+3
+4
+78
+01234567891011121314
+3
+True True True True False
+TypeError
+TypeError
+TypeError
+AttributeError
+TypeError
+False True 
+[True, 'r', False]
+0
+1 False
+removed 162
+TextIOWrapper BufferedWriter False True
+BufferedReader []

@@ -1,0 +1,9 @@
+---
+source: crates/rslpython/tests/project.rs
+expression: stable(&output.stdout)
+---
+app.models13 1 True 5 User(id=1, tags=[]) True
+app.models13
+no module named `app.nothing`
+cannot import name `nothing` from `app`
+main

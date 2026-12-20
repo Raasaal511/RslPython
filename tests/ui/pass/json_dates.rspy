@@ -1,0 +1,62 @@
+import datetime as d
+import json
+import task
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+
+@dataclass
+class Event:
+    name: str
+    start: datetime
+    day: date | None = None
+    alarm: time = time(9)
+    days: list[date] | None = None
+    notes: dict[date, str] | None = None
+
+
+def attempt(work):
+    try:
+        print("no error", work())
+    except Exception as err:
+        print(f"{type(err).__name__}: {err}")
+
+
+text = '{"name": "a", "start": "2024-05-01T12:30:00Z", "day": "2024-05-01", "days": ["2024-05-02"], "notes": {"2024-05-03": "x"}}'
+event = json.loads(text, Event)
+print(event)
+print(json.dumps(event))
+print(json.loads(json.dumps(event), Event) == event, json.loads(text.encode(), Event) == event)
+print(json.dumps({"at": datetime(2024, 1, 2, 3, 4, 5, 6), date(2024, 1, 1): [time(1, 2)]}))
+print(json.loads('"2024-05-01"', date), json.loads('["10:20"]', list[time]), json.loads('"2024-05-01"', d.date))
+print(json.loads('["2024-05-01", "x", null]', list[date | str | None]))
+print(json.loads('["2024-05-01T10:00", "2024-05-01"]', list[datetime | date]))
+
+attempt(lambda: json.loads('{"name": "a", "start": "2024-05-01"}', Event))
+attempt(lambda: json.loads('{"name": "a", "start": "2024-05-01T10:00", "day": "May"}', Event))
+attempt(lambda: json.loads('{"name": "a", "start": 5}', Event))
+attempt(lambda: json.loads('"25:00"', time))
+attempt(lambda: json.loads('"1"', timedelta))
+attempt(lambda: json.loads(b'"\xff"'))
+attempt(lambda: json.dumps([timedelta(1)]))
+attempt(lambda: json.dumps([b"a"]))
+attempt(lambda: json.dumps(UTC))
+attempt(lambda: datetime.utcnow())
+
+
+def day_after(day: date) -> date:
+    return day + timedelta(days=1)
+
+
+def shift(at: datetime, by: d.timedelta) -> d.datetime:
+    return at + by
+
+
+moscow = ZoneInfo("Europe/Moscow")
+print(task.map(day_after, [date(2024, 2, 28), date(2024, 2, 29)]))
+print(task.run(lambda at: shift(at, timedelta(hours=1)), datetime(2024, 1, 1, tzinfo=moscow)))
+print(task.run(lambda data: (data, UTC, timezone(timedelta(hours=2), "X")), b"\x00\xff"))
+values = [datetime(2024, 1, 1), "2024"]
+attempt(lambda: day_after(values[0]))
+attempt(lambda: shift(values[1], timedelta()))

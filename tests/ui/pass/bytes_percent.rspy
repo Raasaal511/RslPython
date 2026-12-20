@@ -1,0 +1,6 @@
+# Bytes do not support % here, unlike CPython. Text does.
+try:
+    print(b"%s" % b"x")
+except TypeError as err:
+    print("TypeError", err)
+print("%s" % b"x")

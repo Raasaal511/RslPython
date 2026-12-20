@@ -1,0 +1,11 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0202] Error: cannot assign `Item` to annotated name `count: int`
+    ╭─[ json_result.rspy:10:14 ]
+    │
+ 10 │ count: int = json.loads("{}", Item)
+    │              ───────────┬──────────  
+    │                         ╰──────────── cannot assign `Item` to annotated name `count: int`
+────╯

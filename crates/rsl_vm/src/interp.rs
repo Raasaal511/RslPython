@@ -1,46 +1,65 @@
 //! The interpreter: linking, the instruction loop, calls, and exception handling.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rsl_bytecode::{BinaryOp, Capture, Chunk, Constant, NO_NAME, Op, ParamKind, Type};
+use rsl_bytecode::{BinaryOp, Chunk, Op, ParamKind, Type};
 use rsl_diagnostics::ErrorCode;
+use rsl_types::Project;
 
 use crate::builtins;
 use crate::dict::Dict;
-use crate::error::{Location, Raise, Raised, Result, raise, raise_code, type_error};
+use crate::error::{
+    DETAILS, Location, Origin, Raise, Raised, Result, line_of, raise, raise_code, type_error,
+};
 use crate::format::format_value;
 use crate::http::{self, Pending};
 use crate::methods::find_method;
 use crate::modules::Output;
-use crate::unboxed::{self, Plan};
+use crate::shape::Plan;
 use crate::value::{
     AttrCache, BuiltinType, Class, Code, Found, Function, Instance, Iter, Layout, Linked, Method,
-    ModuleObject, Native, Range, Super, Sym, SymMap, Value,
+    ModuleObject, Native, Range, Sym, SymMap, Value,
 };
 
 /// Calls that may be active in one fiber.
 const MAX_FRAMES: usize = 10_000;
+/// Longest remembered path of an exception.
+const MAX_TRACE: usize = 32;
 /// Native functions that may call back into the interpreter inside each other.
 const MAX_DEPTH: usize = 150;
 /// Class numbers below this belong to builtin types.
 const FIRST_CLASS: u32 = 100;
 
-/// Active call.
-struct Frame {
-    function: Rc<Function>,
+/// Builds a value right in a register, like `put` but without a temporary.
+///
+/// The old value is dropped before the new one exists. Otherwise the compiler would have to
+/// keep the new one in memory, ready to be dropped if the first drop panics.
+macro_rules! place {
+    ($slot:expr, $value:expr) => {{
+        let slot: &mut Value = $slot;
+        if !slot.is_plain() {
+            $crate::interp::release(slot);
+        }
+        std::mem::forget(std::mem::replace(slot, $value));
+    }};
+}
+pub(crate) use place;
+
+/// Active call. Its function is kept in `Fiber::functions`, so that a frame is plain data.
+#[derive(Clone, Copy)]
+pub struct Frame {
     /// Next instruction.
-    ip: usize,
+    pub ip: u32,
     /// First register.
-    base: usize,
+    pub base: u32,
     /// Register of the caller that receives the result.
-    target: usize,
-    /// Result of a constructor call, which replaces the value returned by `__init__`.
-    instance: Option<Value>,
+    target: u32,
+    /// A constructor call. Its result is the last of `Fiber::instances`.
+    constructs: bool,
 }
 
 /// Protected region.
@@ -53,8 +72,12 @@ struct Handler {
 /// Independent call stack. A server runs one for each request.
 #[derive(Default)]
 pub struct Fiber {
-    registers: Vec<Value>,
-    frames: Vec<Frame>,
+    pub registers: Vec<Value>,
+    pub frames: Vec<Frame>,
+    /// Functions of the active calls, one for each frame.
+    pub functions: Vec<Rc<Function>>,
+    /// Objects whose `__init__` runs, innermost last.
+    instances: Vec<Value>,
     handlers: Vec<Handler>,
     /// `await` gives control back instead of blocking.
     pub can_park: bool,
@@ -91,6 +114,10 @@ enum Target {
 pub struct Namespace {
     /// Slot of each name.
     pub slots: SymMap<u32>,
+    /// Full name of the module, which is its `__name__`.
+    pub name: String,
+    /// Package that relative imports start from.
+    pub package: String,
 }
 
 /// Interpreter state shared by every fiber of one thread.
@@ -105,6 +132,8 @@ pub struct Vm {
     pub modules: HashMap<String, Value>,
     /// Directories searched by `import`.
     pub search_paths: Vec<PathBuf>,
+    /// What the checker knows about files in `search_paths`.
+    pub project: Option<Rc<Project>>,
     /// Builtin names.
     pub builtins: SymMap<Value>,
     /// Builtin exception classes.
@@ -119,11 +148,13 @@ pub struct Vm {
     codes: HashMap<usize, Rc<Code>>,
     next_class: u32,
     /// Changes whenever a class member may hide or replace a cached one.
-    class_version: u32,
+    pub class_version: u32,
+    /// How to build data classes from JSON, by class number.
+    pub plans: HashMap<u32, Rc<Plan>>,
     depth: usize,
     spare: Vec<Fiber>,
     /// Registers of functions that run on plain integers.
-    integers: Vec<i64>,
+    pub integers: Vec<i64>,
     /// Interned `__init__`.
     init: Sym,
     /// The current call comes from `async def`, so network calls return pending work.
@@ -139,6 +170,7 @@ impl Vm {
             namespaces: Vec::new(),
             modules: HashMap::new(),
             search_paths: Vec::new(),
+            project: None,
             builtins: SymMap::default(),
             exceptions: HashMap::new(),
             output,
@@ -147,6 +179,7 @@ impl Vm {
             codes: HashMap::new(),
             next_class: FIRST_CLASS,
             class_version: 1,
+            plans: HashMap::new(),
             depth: 0,
             spare: Vec::new(),
             integers: Vec::new(),
@@ -166,9 +199,34 @@ impl Vm {
     // Linking ----------------------------------------------------------------------------------
 
     /// Adds a namespace for a module.
-    pub fn add_namespace(&mut self) -> usize {
-        self.namespaces.push(Namespace::default());
+    pub fn add_namespace(&mut self, name: &str, package: &str) -> usize {
+        self.namespaces.push(Namespace {
+            slots: SymMap::default(),
+            name: name.to_string(),
+            package: package.to_string(),
+        });
         self.namespaces.len() - 1
+    }
+
+    /// Reads a global variable of a module.
+    pub fn global(&self, namespace: usize, name: &str) -> Option<Value> {
+        let slot = *self.namespaces[namespace].slots.get(&Sym::new(name))?;
+        match &self.globals[slot as usize] {
+            Value::Undef => None,
+            value => Some(value.clone()),
+        }
+    }
+
+    /// Lists the global variables of a module.
+    pub fn globals_of(&self, namespace: usize) -> impl Iterator<Item = (&'static str, &Value)> {
+        let slots = self.namespaces[namespace].slots.iter();
+        slots.map(|(name, slot)| (name.as_str(), &self.globals[*slot as usize]))
+    }
+
+    /// Writes a global variable of a module.
+    pub fn set_global(&mut self, namespace: usize, name: &str, value: Value) {
+        let slot = self.slot(namespace, Sym::new(name));
+        self.globals[slot as usize] = value;
     }
 
     fn slot(&mut self, namespace: usize, name: Sym) -> u32 {
@@ -177,8 +235,11 @@ impl Vm {
         }
         let slot = u32::try_from(self.globals.len()).unwrap_or(u32::MAX);
         // A module name starts as the builtin, and an assignment replaces it.
-        self.globals
-            .push(self.builtins.get(&name).cloned().unwrap_or_default());
+        let value = match name.as_str() {
+            "__name__" => Value::str(self.namespaces[namespace].name.as_str()),
+            _ => self.builtins.get(&name).cloned().unwrap_or_default(),
+        };
+        self.globals.push(value);
         self.global_names.push(name);
         self.namespaces[namespace].slots.insert(name, slot);
         slot
@@ -207,6 +268,7 @@ impl Vm {
             .map(|function| self.link(function, namespace))
             .collect();
         Arc::new(Linked {
+            namespace,
             chunk: Arc::clone(chunk),
             ops,
             functions,
@@ -245,9 +307,14 @@ impl Vm {
             id,
             ancestors: linearize(&bases),
             is_exception: root_exception || bases.iter().any(|base| base.is_exception),
+            guarded: Cell::new(bases.iter().any(|base| base.guarded.get())),
+            frozen: Cell::new(bases.iter().any(|base| base.frozen.get())),
             bases,
             members: RefCell::new(SymMap::default()),
             layout: RefCell::new(Layout::default()),
+            fields: RefCell::new(Vec::new()),
+            data: RefCell::new(None),
+            namespace: Cell::new(0),
         })
     }
 
@@ -267,6 +334,36 @@ impl Vm {
             }
         }
         Ok(self.new_class(name, classes, false))
+    }
+
+    /// Finds a class by the name that a field type of `owner` uses.
+    pub fn class_for(&self, owner: &Rc<Class>, name: &str) -> Option<Rc<Class>> {
+        if owner.name == name {
+            return Some(Rc::clone(owner));
+        }
+        self.class_in(owner.namespace.get(), name)
+    }
+
+    /// Finds the class that a type name means inside a module.
+    pub fn class_in(&self, namespace: usize, name: &str) -> Option<Rc<Class>> {
+        let slot = self.class_slot(namespace, name);
+        match slot.and_then(|slot| self.globals.get(slot as usize)) {
+            Some(Value::Class(class)) => Some(Rc::clone(class)),
+            _ => self.exceptions.get(name).cloned(),
+        }
+    }
+
+    /// Finds the global variable that holds a class. An import may have renamed it.
+    pub fn class_slot(&self, namespace: usize, name: &str) -> Option<u32> {
+        let holds = |slot: u32| {
+            let value = self.globals.get(slot as usize);
+            matches!(value, Some(Value::Class(class)) if class.name == name)
+        };
+        let slots = &self.namespaces.get(namespace)?.slots;
+        let direct = slots.get(&Sym::new(name)).copied();
+        direct
+            .filter(|slot| holds(*slot))
+            .or_else(|| slots.values().copied().find(|slot| holds(*slot)))
     }
 
     /// Adds or replaces a class member.
@@ -289,6 +386,13 @@ impl Vm {
         self.class_version += 1;
     }
 
+    /// Removes a member that the class itself holds.
+    pub fn remove_member(&mut self, class: &Class, name: Sym) {
+        let old = class.members.borrow_mut().remove(&name);
+        drop(old);
+        self.class_version += 1;
+    }
+
     /// Writes an instance field that the attribute cache did not know.
     pub fn add_field(&mut self, instance: &Instance, name: Sym, value: Value) -> usize {
         let known = instance.class.layout.borrow().slot(name);
@@ -297,7 +401,7 @@ impl Vm {
                 // The new field hides a class member that caches may hold.
                 self.class_version += 1;
             }
-            instance.class.layout.borrow_mut().add(name)
+            instance.class.slot(name)
         });
         instance.set_field_at(slot, value);
         slot
@@ -324,13 +428,22 @@ impl Vm {
         let value = match raised.raised {
             Raised::Object(value) => value,
             Raised::Runtime { kind, message } => {
-                self.new_exception(kind, vec![Value::str(message)])
+                let value = self.new_exception(kind, vec![Value::str(message)]);
+                if let ("PostgresError", Value::Instance(instance)) = (kind, &value) {
+                    for name in DETAILS {
+                        let found = raised.details.iter().find(|(known, _)| *known == name);
+                        let detail = found.map_or(Value::None, |(_, text)| Value::str(&**text));
+                        instance.set_field(Sym::new(name), detail);
+                    }
+                }
+                value
             }
         };
         if let Value::Instance(instance) = &value
-            && let Some(origin) = raised.origin
+            && let Some(location) = raised.origin
         {
-            *instance.origin.borrow_mut() = Some(Box::new(origin));
+            let trace = raised.trace;
+            *instance.origin.borrow_mut() = Some(Box::new(Origin { location, trace }));
         }
         value
     }
@@ -338,6 +451,7 @@ impl Vm {
     /// Text of an uncaught exception, such as `ValueError: bad input`.
     pub fn describe_raise(&mut self, raised: &Raise) -> String {
         match &raised.raised {
+            Raised::Runtime { kind, message } if message.is_empty() => (*kind).to_string(),
             Raised::Runtime { kind, message } => format!("{kind}: {message}"),
             Raised::Object(value) => {
                 let kind = value.type_name();
@@ -351,7 +465,7 @@ impl Vm {
         }
     }
 
-    fn raise_value(&mut self, value: Value) -> Box<Raise> {
+    pub fn raise_value(&mut self, value: Value) -> Box<Raise> {
         let value = match value {
             Value::Class(class) if class.is_exception => {
                 match self.call(&Value::Class(class), Vec::new()) {
@@ -370,7 +484,7 @@ impl Vm {
         }
     }
 
-    fn exception_matches(exception: &Value, expected: &Value) -> Result<bool> {
+    pub fn exception_matches(exception: &Value, expected: &Value) -> Result<bool> {
         match expected {
             Value::Class(class) if class.is_exception => Ok(matches!(
                 exception,
@@ -395,13 +509,23 @@ impl Vm {
 
     /// Calls a value with positional arguments and waits for the result.
     pub fn call(&mut self, callee: &Value, args: Vec<Value>) -> Result {
-        let prepared = self.prepare(callee, args, Vec::new())?;
+        self.call_with(callee, args, Vec::new())
+    }
+
+    /// Calls a value with keyword arguments.
+    pub fn call_with(
+        &mut self,
+        callee: &Value,
+        args: Vec<Value>,
+        keywords: Vec<(String, Value)>,
+    ) -> Result {
+        let prepared = self.prepare(callee, args, keywords)?;
         self.call_prepared(prepared)
     }
 
     /// Calls a method by name.
     pub fn call_method(&mut self, receiver: &Value, name: &str, mut args: Vec<Value>) -> Result {
-        match self.method(receiver, Sym::new(name), None)? {
+        match self.method(receiver, Sym::new(name))? {
             Target::Bound(callee) => {
                 args.insert(0, receiver.clone());
                 self.call(&callee, args)
@@ -424,13 +548,8 @@ impl Vm {
         self.depth += 1;
         let mut step = self.run(&mut fiber, None);
         while let Ok(Step::Parked(pending)) = step {
-            step = match http::finish(pending) {
-                Ok(finished) => {
-                    let value = finished.into_value();
-                    self.resume(&mut fiber, Ok(value))
-                }
-                Err(raised) => self.resume(&mut fiber, Err(raised)),
-            };
+            let result = http::finish(pending).and_then(|finished| finished.into_value(self));
+            step = self.resume(&mut fiber, result);
         }
         self.depth -= 1;
         self.recycle(fiber);
@@ -464,7 +583,10 @@ impl Vm {
             Prepared::Frame(function, locals, instance) => (function, locals, instance),
         };
         let mut fiber = self.spare.pop().unwrap_or_default();
-        fiber.push(function, 0, 0, instance)?;
+        fiber.push(function, 0, 0)?;
+        if let Some(instance) = instance {
+            fiber.construct(instance);
+        }
         for (slot, value) in fiber.registers.iter_mut().zip(locals) {
             *slot = value;
         }
@@ -530,6 +652,15 @@ impl Vm {
         }
     }
 
+    /// Calls a native function without keyword arguments.
+    #[inline]
+    pub fn call_positional(&mut self, native: &'static Native, args: &[Value]) -> Result {
+        if native.variadic || args.len() < native.required || args.len() > native.params.len() {
+            return self.call_native(native, args, Vec::new());
+        }
+        (native.function)(self, args)
+    }
+
     /// Calls a native function, placing keyword arguments at their parameters.
     pub fn call_native(
         &mut self,
@@ -553,8 +684,14 @@ impl Vm {
         } else {
             slots[..args.len()].clone_from_slice(args);
         }
+        let collects = params.last() == Some(&KEYWORDS);
+        let mut extra = Dict::default();
         for (name, value) in keywords {
             let Some(index) = params.iter().position(|param| *param == name) else {
+                if collects {
+                    extra.insert(Value::str(name), value)?;
+                    continue;
+                }
                 return Err(type_error(format!(
                     "{}() got an unexpected keyword argument `{name}`",
                     native.name
@@ -573,6 +710,9 @@ impl Vm {
             .any(|slot| matches!(slot, Value::Undef))
         {
             return Err(native_arity(native, args.len()));
+        }
+        if collects && let Some(slot) = slots.last_mut() {
+            *slot = Value::dict(extra);
         }
         slots.extend_from_slice(rest);
         (native.function)(self, &slots)
@@ -657,38 +797,53 @@ impl Vm {
         Ok(locals)
     }
 
-    /// Finds a method for a call and remembers it in the cache.
-    fn method(
-        &mut self,
-        receiver: &Value,
-        name: Sym,
-        cache: Option<&RefCell<AttrCache>>,
-    ) -> Result<Target> {
+    /// Returns what a name meant for the class of `receiver` the last time.
+    #[inline]
+    pub fn cached(&self, cache: &AttrCache, receiver: &Value) -> Found {
+        let class = match receiver {
+            Value::Instance(instance) => instance.class.id,
+            receiver => receiver.builtin_type() as u32,
+        };
+        cache.find(class, self.class_version)
+    }
+
+    /// Finds a method that depends only on the class of `receiver`, and remembers it.
+    #[inline(never)]
+    pub fn find_method(&self, cache: &AttrCache, receiver: &Value, name: Sym) -> Found {
+        if let Value::Instance(instance) = receiver {
+            // Another instance may hide the method behind a field of the same name.
+            if instance.class.layout.borrow().slot(name).is_some() {
+                return Found::Nothing;
+            }
+            let Some(Value::Function(function)) = instance.class.lookup_sym(name) else {
+                return Found::Nothing;
+            };
+            cache.remember_function(instance.class.id, self.class_version, &function);
+            return Found::Function;
+        }
+        let kind = receiver.builtin_type();
+        let Some(native) = find_method(kind, name.as_str()) else {
+            return Found::Nothing;
+        };
+        let found = match (kind, native.name) {
+            (BuiltinType::List, "append") => Found::ListAppend,
+            (BuiltinType::Dict, "get") => Found::DictGet,
+            _ => Found::Native(native),
+        };
+        cache.remember(kind as u32, self.class_version, found);
+        found
+    }
+
+    /// Finds the callee of a method call.
+    fn method(&mut self, receiver: &Value, name: Sym) -> Result<Target> {
         if let Value::Instance(instance) = receiver {
             if let Some(value) = instance.field(name) {
                 return Ok(Target::Plain(value));
             }
             if let Some(Value::Function(function)) = instance.class.lookup_sym(name) {
-                if let Some(cache) = cache {
-                    *cache.borrow_mut() = AttrCache {
-                        class: instance.class.id,
-                        version: self.class_version,
-                        found: Found::Function(Rc::clone(&function)),
-                    };
-                }
                 return Ok(Target::Bound(Value::Function(function)));
             }
-            return self.get_attr(receiver, name).map(Target::Plain);
-        }
-        let kind = receiver.builtin_type();
-        if let Some(native) = find_method(kind, name.as_str()) {
-            if let Some(cache) = cache {
-                *cache.borrow_mut() = AttrCache {
-                    class: kind as u32,
-                    version: self.class_version,
-                    found: Found::Native(native),
-                };
-            }
+        } else if let Some(native) = find_method(receiver.builtin_type(), name.as_str()) {
             return Ok(Target::Bound(Value::Native(native)));
         }
         self.get_attr(receiver, name).map(Target::Plain)
@@ -714,15 +869,22 @@ impl Vm {
             if let Some(error) = raised.take() {
                 self.unwind(fiber, error)?;
             }
+            if let Err(error) = self.quick(fiber) {
+                raised = Some(error);
+                continue;
+            }
+            // The fast lane stopped at an instruction that needs the general path.
             let current = fiber.frames.len() - 1;
-            let frame = &fiber.frames[current];
-            let function = Rc::clone(&frame.function);
-            let base = frame.base;
-            let mut ip = frame.ip;
+            let frame = fiber.frames[current];
+            let function = Rc::clone(&fiber.functions[current]);
+            let base = frame.base as usize;
+            let mut ip = frame.ip as usize;
             let code = &*function.code;
             let ops = &*code.ops;
             let size = code.registers;
             let regs = &mut fiber.registers[base..base + size];
+            let op = ops[ip];
+            ip += 1;
 
             /// Register operand.
             macro_rules! reg {
@@ -736,7 +898,7 @@ impl Vm {
                     match $result {
                         Ok(value) => value,
                         Err(error) => {
-                            fiber.frames[current].ip = ip;
+                            fiber.frames[current].ip = ip as u32;
                             raised = Some(error);
                             continue 'frame;
                         }
@@ -747,10 +909,11 @@ impl Vm {
             macro_rules! enter {
                 ($function:expr, $start:expr, $target:expr, $instance:expr) => {{
                     let function = $function;
-                    fiber.frames[current].ip = ip;
-                    raised = fiber
-                        .push(function, base + $start, base + $target, $instance)
-                        .err();
+                    fiber.frames[current].ip = ip as u32;
+                    raised = fiber.push(function, base + $start, base + $target).err();
+                    if raised.is_none() {
+                        fiber.construct($instance);
+                    }
                     continue 'frame;
                 }};
             }
@@ -760,12 +923,15 @@ impl Vm {
                     match attempt!($prepared) {
                         Prepared::Value(value) => put(&mut reg!($target), value),
                         Prepared::Frame(function, locals, instance) => {
-                            fiber.frames[current].ip = ip;
+                            fiber.frames[current].ip = ip as u32;
                             // New frames start after the registers of this one.
                             let start = base + size;
                             let target = base + $target as usize;
-                            raised = fiber.push(function, start, target, instance).err();
+                            raised = fiber.push(function, start, target).err();
                             if raised.is_none() {
+                                if let Some(instance) = instance {
+                                    fiber.construct(instance);
+                                }
                                 for (slot, value) in fiber.registers[start..].iter_mut().zip(locals)
                                 {
                                     *slot = value;
@@ -776,23 +942,10 @@ impl Vm {
                     }
                 };
             }
-            /// Arithmetic with a fast path for equal number types.
-            macro_rules! arithmetic {
-                ($dst:expr, $a:expr, $b:expr, $checked:ident, $op:tt, $kind:expr) => {{
-                    let value = match (&reg!($a), &reg!($b)) {
-                        (Value::Int(a), Value::Int(b)) if let Some(value) = a.$checked(*b) => {
-                            Value::Int(value)
-                        }
-                        (Value::Float(a), Value::Float(b)) => Value::Float(a $op b),
-                        (a, b) => attempt!(self.binary($kind, a, b)),
-                    };
-                    put(&mut reg!($dst), value);
-                }};
-            }
-            /// Skips the next jump when the comparison holds, otherwise takes it.
-            macro_rules! branch {
-                ($holds:expr) => {
-                    if $holds {
+            /// Takes the jump that follows the instruction, or skips it.
+            macro_rules! jump_next {
+                ($taken:expr) => {
+                    if !$taken {
                         ip += 1;
                     } else if let Op::Jump(target) = ops[ip] {
                         ip = target as usize;
@@ -800,678 +953,191 @@ impl Vm {
                 };
             }
             macro_rules! compare {
-                ($a:expr, $b:expr, $op:tt, $kind:expr) => {{
-                    let holds = match (&reg!($a), &reg!($b)) {
-                        (Value::Int(a), Value::Int(b)) => a $op b,
-                        (Value::Float(a), Value::Float(b)) => a $op b,
-                        (a, b) => attempt!(self.compare($kind, a, b)),
-                    };
-                    branch!(holds);
+                ($kind:expr, $a:expr, $b:expr) => {{
+                    let holds = attempt!(self.compare($kind, &reg!($a), $b));
+                    jump_next!(!holds);
                 }};
             }
-            macro_rules! compare_int {
-                ($a:expr, $b:expr, $op:tt, $kind:expr) => {{
-                    let holds = match &reg!($a) {
-                        Value::Int(a) => *a $op i64::from($b),
-                        a => attempt!(self.compare($kind, a, &Value::Int(i64::from($b)))),
+            /// Stores the next item into `$dst` and tells whether there was one.
+            macro_rules! advance {
+                ($iterator:expr, $dst:expr) => {{
+                    let item = match &reg!($iterator) {
+                        Value::Iter(iterator) => {
+                            let iterator = Rc::clone(iterator);
+                            attempt!(self.next(&iterator))
+                        }
+                        _ => None,
                     };
-                    branch!(holds);
+                    let found = item.is_some();
+                    if let Some(item) = item {
+                        put(&mut reg!($dst), item);
+                    }
+                    found
                 }};
             }
 
-            loop {
-                let op = ops[ip];
-                ip += 1;
-                match op {
-                    Op::Move(dst, src) => {
-                        let value = reg!(src).copied();
-                        put(&mut reg!(dst), value);
+            match op {
+                Op::JumpIfFalse(src, target) => {
+                    if !attempt!(self.truthy(&reg!(src))) {
+                        ip = target as usize;
                     }
-                    Op::LoadConst(dst, index) => {
-                        put(&mut reg!(dst), code.constants[usize::from(index)].copied());
+                }
+                Op::JumpIfTrue(src, target) => {
+                    if attempt!(self.truthy(&reg!(src))) {
+                        ip = target as usize;
                     }
-                    Op::LoadInt(dst, value) => put(&mut reg!(dst), Value::Int(i64::from(value))),
-                    Op::LoadGlobal(dst, slot) => {
-                        let value = self.globals[slot as usize].copied();
-                        if matches!(value, Value::Undef) {
-                            attempt!(Err(undefined(self.global_names[slot as usize].as_str())));
-                        }
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::StoreGlobal(src, slot) => {
-                        let value = reg!(src).clone();
-                        if !matches!(value, Value::Undef) {
-                            self.globals[slot as usize] = value;
-                        }
-                    }
-                    Op::CheckLocal(src, name) => {
-                        if matches!(reg!(src), Value::Undef) {
-                            attempt!(Err(undefined(code.names[usize::from(name)].as_str())));
-                        }
-                    }
-                    Op::NewCell(dst) => {
-                        let value = std::mem::take(&mut reg!(dst));
-                        put(&mut reg!(dst), Value::Cell(Rc::new(RefCell::new(value))));
-                    }
-                    Op::LoadCell(dst, src) => {
-                        let value = match &reg!(src) {
-                            Value::Cell(cell) => cell.borrow().clone(),
-                            _ => Value::Undef,
-                        };
-                        if matches!(value, Value::Undef) {
-                            attempt!(Err(unset_cell(code, ip)));
-                        }
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::StoreCell(dst, src) => {
-                        let value = reg!(src).clone();
-                        if let Value::Cell(cell) = &reg!(dst) {
-                            let old = cell.replace(value);
-                            drop(old);
-                        }
-                    }
-                    Op::LoadFree(dst, index) => {
-                        let value = function.cells[usize::from(index)].borrow().clone();
-                        if matches!(value, Value::Undef) {
-                            attempt!(Err(unset_cell(code, ip)));
-                        }
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::StoreFree(index, src) => {
-                        let old = function.cells[usize::from(index)].replace(reg!(src).clone());
-                        drop(old);
-                    }
-                    Op::Add(dst, a, b) => {
-                        arithmetic!(dst, a, b, checked_add, +, BinaryOp::Add);
-                    }
-                    Op::Sub(dst, a, b) => {
-                        arithmetic!(dst, a, b, checked_sub, -, BinaryOp::Sub);
-                    }
-                    Op::Mul(dst, a, b) => {
-                        arithmetic!(dst, a, b, checked_mul, *, BinaryOp::Mul);
-                    }
-                    Op::AddInt(dst, a, b) => {
-                        let value = match &reg!(a) {
-                            Value::Int(a) if let Some(value) = a.checked_add(i64::from(b)) => {
-                                Value::Int(value)
+                }
+                Op::IfLt(a, b) => compare!(BinaryOp::Lt, a, &reg!(b)),
+                Op::IfLe(a, b) => compare!(BinaryOp::LtEq, a, &reg!(b)),
+                Op::IfEq(a, b) => compare!(BinaryOp::Eq, a, &reg!(b)),
+                Op::IfNe(a, b) => compare!(BinaryOp::NotEq, a, &reg!(b)),
+                Op::IfLtInt(a, b) => compare!(BinaryOp::Lt, a, &Value::Int(b.into())),
+                Op::IfLeInt(a, b) => compare!(BinaryOp::LtEq, a, &Value::Int(b.into())),
+                Op::IfGtInt(a, b) => compare!(BinaryOp::Gt, a, &Value::Int(b.into())),
+                Op::IfGeInt(a, b) => compare!(BinaryOp::GtEq, a, &Value::Int(b.into())),
+                Op::IfEqInt(a, b) => compare!(BinaryOp::Eq, a, &Value::Int(b.into())),
+                Op::IfNeInt(a, b) => compare!(BinaryOp::NotEq, a, &Value::Int(b.into())),
+                Op::ForIter(iterator, dst) => jump_next!(!advance!(iterator, dst)),
+                Op::ForNext(iterator, dst) => jump_next!(advance!(iterator, dst)),
+                Op::Call(start, count) => {
+                    let first = usize::from(start) + 1;
+                    let count = usize::from(count);
+                    match &reg!(start) {
+                        Value::Class(class)
+                            if !class.is_exception
+                                && let Some(Value::Function(init)) =
+                                    class.lookup_sym(self.init)
+                                && init.code.exact == count + 1 =>
+                        {
+                            let instance =
+                                Value::Instance(Rc::new(Instance::new(Rc::clone(class))));
+                            if init.code.typed {
+                                attempt!(check_rest(&init.code, &regs[first..first + count]));
                             }
-                            a => attempt!(self.binary(BinaryOp::Add, a, &Value::Int(i64::from(b)))),
-                        };
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::SubInt(dst, a, b) => {
-                        let value = match &reg!(a) {
-                            Value::Int(a) if let Some(value) = a.checked_sub(i64::from(b)) => {
-                                Value::Int(value)
-                            }
-                            a => attempt!(self.binary(BinaryOp::Sub, a, &Value::Int(i64::from(b)))),
-                        };
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::AddAssign(dst, src) => match (&reg!(dst), &reg!(src)) {
-                        (Value::Int(a), Value::Int(b)) if let Some(sum) = a.checked_add(*b) => {
-                            put(&mut reg!(dst), Value::Int(sum));
+                            put(&mut reg!(start), instance.clone());
+                            enter!(init, usize::from(start), usize::from(start), instance);
                         }
-                        (Value::Float(a), Value::Float(b)) => {
-                            let sum = a + b;
-                            put(&mut reg!(dst), Value::Float(sum));
-                        }
-                        (_, value) => {
-                            let value = value.clone();
-                            let mut target = std::mem::take(&mut reg!(dst));
-                            let result = self.add_assign(&mut target, &value);
-                            put(&mut reg!(dst), target);
-                            attempt!(result);
-                        }
-                    },
-                    Op::Binary(op, dst, a, b) => {
-                        let value = attempt!(self.binary(op, &reg!(a), &reg!(b)));
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::Unary(op, dst, a) => {
-                        let value = attempt!(self.unary(op, &reg!(a)));
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::Jump(target) => ip = target as usize,
-                    Op::JumpIfFalse(src, target) => {
-                        let truth = match &reg!(src) {
-                            Value::Bool(value) => *value,
-                            value => attempt!(self.truthy(value)),
-                        };
-                        if !truth {
-                            ip = target as usize;
-                        }
-                    }
-                    Op::JumpIfTrue(src, target) => {
-                        let truth = match &reg!(src) {
-                            Value::Bool(value) => *value,
-                            value => attempt!(self.truthy(value)),
-                        };
-                        if truth {
-                            ip = target as usize;
-                        }
-                    }
-                    Op::IfLt(a, b) => compare!(a, b, <, BinaryOp::Lt),
-                    Op::IfLe(a, b) => compare!(a, b, <=, BinaryOp::LtEq),
-                    Op::IfEq(a, b) => compare!(a, b, ==, BinaryOp::Eq),
-                    Op::IfNe(a, b) => compare!(a, b, !=, BinaryOp::NotEq),
-                    Op::IfLtInt(a, b) => compare_int!(a, b, <, BinaryOp::Lt),
-                    Op::IfLeInt(a, b) => compare_int!(a, b, <=, BinaryOp::LtEq),
-                    Op::IfGtInt(a, b) => compare_int!(a, b, >, BinaryOp::Gt),
-                    Op::IfGeInt(a, b) => compare_int!(a, b, >=, BinaryOp::GtEq),
-                    Op::IfEqInt(a, b) => compare_int!(a, b, ==, BinaryOp::Eq),
-                    Op::IfNeInt(a, b) => compare_int!(a, b, !=, BinaryOp::NotEq),
-                    Op::MakeList(dst, start, count) => {
-                        let items = take_range(regs, start, usize::from(count));
-                        put(&mut reg!(dst), Value::list(items));
-                    }
-                    Op::MakeTuple(dst, start, count) => {
-                        let items = take_range(regs, start, usize::from(count));
-                        put(&mut reg!(dst), Value::tuple(items));
-                    }
-                    Op::MakeSet(dst, start, count) => {
-                        let items = take_range(regs, start, usize::from(count));
-                        put(&mut reg!(dst), attempt!(make_set(items)));
-                    }
-                    Op::MakeDict(dst, start, count) => {
-                        let items = take_range(regs, start, usize::from(count) * 2);
-                        put(&mut reg!(dst), attempt!(make_dict(items)));
-                    }
-                    Op::Append(dst, src) => {
-                        let value = reg!(src).clone();
-                        match &reg!(dst) {
-                            Value::List(items) => items.borrow_mut().push(value),
-                            Value::Set(items) => {
-                                let added = items.borrow_mut().insert(value, Value::None);
-                                attempt!(added);
-                            }
-                            _ => {}
-                        }
-                    }
-                    Op::DictSet(dst, key, value) => {
-                        if let Value::Dict(items) = &reg!(dst) {
-                            let added = items
-                                .borrow_mut()
-                                .insert(reg!(key).clone(), reg!(value).clone());
-                            attempt!(added);
-                        }
-                    }
-                    Op::Extend(dst, src) => {
-                        attempt!(self.extend_arguments(&reg!(dst), &reg!(src)));
-                    }
-                    Op::Index(dst, target, index) => {
-                        let value = match (&reg!(target), &reg!(index)) {
-                            (Value::List(items), Value::Int(index))
-                                if let Ok(index) = usize::try_from(*index)
-                                    && let Some(value) = items.borrow().get(index) =>
-                            {
-                                value.clone()
-                            }
-                            (target, index) => attempt!(self.index(target, index)),
-                        };
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::SetIndex(target, index, value) => {
-                        attempt!(self.set_index(&reg!(target), &reg!(index), &reg!(value)));
-                    }
-                    Op::DelIndex(target, index) => {
-                        attempt!(self.del_index(&reg!(target), &reg!(index)));
-                    }
-                    Op::MakeSlice(dst, start) => {
-                        let mut items = take_range(regs, start, 3).into_iter();
-                        let mut next = || items.next().unwrap_or(Value::None);
-                        put(
-                            &mut reg!(dst),
-                            Value::Slice(Rc::new([next(), next(), next()])),
-                        );
-                    }
-                    Op::GetAttr(dst, src, name) => {
-                        let cache = &code.caches[usize::from(name)];
-                        let value = match &reg!(src) {
-                            Value::Instance(instance)
-                                if let Some(value) =
-                                    cached_field(&cache.borrow(), instance, self.class_version) =>
-                            {
-                                value
-                            }
-                            value => {
-                                let name = code.names[usize::from(name)];
-                                if let Value::Instance(instance) = value
-                                    && let Some(slot) = instance.class.layout.borrow().slot(name)
-                                {
-                                    *cache.borrow_mut() = AttrCache {
-                                        class: instance.class.id,
-                                        version: self.class_version,
-                                        found: Found::Field(slot),
-                                    };
-                                }
-                                attempt!(self.get_attr(value, name))
-                            }
-                        };
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::SetAttr(target, name, value) => {
-                        let cache = &code.caches[usize::from(name)];
-                        let value = reg!(value).clone();
-                        if let Value::Instance(instance) = &reg!(target) {
-                            let slot = {
-                                let cache = cache.borrow();
-                                match cache.found {
-                                    Found::Field(slot)
-                                        if cache.class == instance.class.id
-                                            && cache.version == self.class_version =>
-                                    {
-                                        Some(slot)
-                                    }
-                                    _ => None,
-                                }
-                            };
-                            if let Some(slot) = slot {
-                                instance.set_field_at(slot, value);
-                                continue;
-                            }
-                        }
-                        let name = code.names[usize::from(name)];
-                        let target = reg!(target).clone();
-                        let slot = attempt!(self.set_attr(&target, name, value));
-                        if let (Value::Instance(instance), Some(slot)) = (&target, slot) {
-                            *cache.borrow_mut() = AttrCache {
-                                class: instance.class.id,
-                                version: self.class_version,
-                                found: Found::Field(slot),
-                            };
-                        }
-                    }
-                    Op::DelAttr(target, name) => {
-                        let name = code.names[usize::from(name)];
-                        attempt!(Self::del_attr(&reg!(target), name));
-                    }
-                    Op::GetIter(dst, src) => {
-                        let value = attempt!(self.get_iter(&reg!(src)));
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::ForIter(iterator, dst) => {
-                        let Value::Iter(iterator) = &reg!(iterator) else {
-                            attempt!(Err(type_error("expected an iterator")));
-                            continue;
-                        };
-                        let quick = match iterator.try_borrow_mut().as_deref_mut() {
-                            Ok(Iter::Range {
-                                next,
-                                remaining,
-                                step,
-                            }) => {
-                                let value = *next;
-                                if *remaining > 0 {
-                                    *remaining -= 1;
-                                    *next = next.wrapping_add(*step);
-                                    Some(Some(Value::Int(value)))
-                                } else {
-                                    Some(None)
-                                }
-                            }
-                            Ok(Iter::List(items, index)) => {
-                                let item = items.borrow().get(*index).cloned();
-                                *index += usize::from(item.is_some());
-                                Some(item)
-                            }
-                            _ => None,
-                        };
-                        let item = if let Some(item) = quick {
-                            Ok(item)
-                        } else {
-                            let iterator = Rc::clone(iterator);
-                            self.next(&iterator)
-                        };
-                        if let Some(item) = attempt!(item) {
-                            put(&mut reg!(dst), item);
-                            ip += 1;
-                        }
-                    }
-                    Op::Unpack(src, start, count) => {
-                        let value = reg!(src).clone();
-                        let items = attempt!(self.unpack(&value, usize::from(count)));
-                        for (offset, item) in (usize::from(start)..).zip(items) {
-                            regs[offset] = item;
-                        }
-                    }
-                    Op::Call(start, count) => {
-                        let first = usize::from(start) + 1;
-                        let count = usize::from(count);
-                        match &reg!(start) {
-                            Value::Function(callee)
-                                if callee.code.positional && callee.code.arity == count =>
-                            {
-                                let callee = Rc::clone(callee);
-                                let general = matches!(*callee.code.plan.borrow(), Plan::General);
-                                if !general
-                                    && regs[first..first + count]
-                                        .iter()
-                                        .all(|arg| matches!(arg, Value::Int(_)))
-                                    && let Some(value) = unboxed::call(
-                                        &self.globals,
-                                        &callee.code,
-                                        &regs[first..first + count],
-                                        &mut self.integers,
-                                    )
-                                {
-                                    put(&mut reg!(start), value);
-                                    continue;
-                                }
-                                if callee.code.typed {
-                                    attempt!(check_params(
-                                        &callee.code,
-                                        &regs[first..first + count]
-                                    ));
-                                }
-                                enter!(callee, first, usize::from(start), None);
-                            }
-                            Value::Native(native) => {
-                                let native = *native;
-                                self.in_async = code.linked.chunk.is_async;
-                                let args = &regs[first..first + count];
-                                let value = attempt!(self.call_native(native, args, Vec::new()));
-                                put(&mut reg!(start), value);
-                            }
-                            Value::Class(class)
-                                if !class.is_exception
-                                    && let Some(Value::Function(init)) =
-                                        class.lookup_sym(self.init)
-                                    && init.code.positional
-                                    && init.code.arity == count + 1 =>
-                            {
-                                let instance =
-                                    Value::Instance(Rc::new(Instance::new(Rc::clone(class))));
-                                if init.code.typed {
-                                    attempt!(check_rest(&init.code, &regs[first..first + count]));
-                                }
-                                put(&mut reg!(start), instance.clone());
-                                enter!(
-                                    init,
-                                    usize::from(start),
-                                    usize::from(start),
-                                    Some(instance)
-                                );
-                            }
-                            callee => {
-                                let callee = callee.clone();
-                                let args = take_range(regs, start + 1, count);
-                                finish_call!(self.prepare(&callee, args, Vec::new()), start);
-                            }
-                        }
-                    }
-                    Op::CallMethod(start, name, count) => {
-                        let first = usize::from(start);
-                        let count = usize::from(count);
-                        let cache = &code.caches[usize::from(name)];
-                        let found =
-                            cached_method(&cache.borrow(), &reg!(start), self.class_version);
-                        let target = match found {
-                            Some(target) => target,
-                            None => attempt!(self.method(
-                                &reg!(start),
-                                code.names[usize::from(name)],
-                                Some(cache)
-                            )),
-                        };
-                        match target {
-                            Target::Bound(Value::Function(callee))
-                                if callee.code.positional && callee.code.arity == count + 1 =>
-                            {
-                                if callee.code.typed {
-                                    attempt!(check_params(
-                                        &callee.code,
-                                        &regs[first..=first + count]
-                                    ));
-                                }
-                                enter!(callee, first, first, None);
-                            }
-                            Target::Bound(Value::Native(native)) => {
-                                let args = &regs[first..=first + count];
-                                let value = attempt!(self.call_native(native, args, Vec::new()));
-                                put(&mut reg!(start), value);
-                            }
-                            Target::Bound(callee) => {
-                                let args = take_range(regs, start, count + 1);
-                                finish_call!(self.prepare(&callee, args, Vec::new()), start);
-                            }
-                            Target::Plain(callee) => {
-                                let args = take_range(regs, start + 1, count);
-                                self.in_async = code.linked.chunk.is_async;
-                                finish_call!(self.prepare(&callee, args, Vec::new()), start);
-                            }
-                        }
-                    }
-                    Op::CallKeywords(start, count, names) => {
-                        let callee = reg!(start).clone();
-                        let names = &code.linked.chunk.keywords[usize::from(names)];
-                        let mut args = take_range(regs, start + 1, usize::from(count));
-                        let values = args.split_off(args.len() - names.len());
-                        let keywords = names.iter().cloned().zip(values).collect();
-                        self.in_async = code.linked.chunk.is_async;
-                        finish_call!(self.prepare(&callee, args, keywords), start);
-                    }
-                    Op::CallSpread(start) => {
-                        let callee = reg!(start).clone();
-                        let (args, keywords) = attempt!(spread(&reg!(start + 1), &reg!(start + 2)));
-                        self.in_async = code.linked.chunk.is_async;
-                        finish_call!(self.prepare(&callee, args, keywords), start);
-                    }
-                    Op::Return(_) | Op::ReturnNone => {
-                        let value = match op {
-                            Op::Return(src) => std::mem::take(&mut reg!(src)),
-                            _ => Value::None,
-                        };
-                        // Frames share registers, so a finished one must not keep values alive.
-                        for slot in regs.iter_mut() {
-                            put(slot, Value::Undef);
-                        }
-                        let Some(frame) = fiber.frames.pop() else {
-                            return Ok(Step::Done(value));
-                        };
-                        let value = frame.instance.unwrap_or(value);
-                        if fiber.frames.is_empty() {
-                            return Ok(Step::Done(value));
-                        }
-                        fiber.registers[frame.target] = value;
-                        continue 'frame;
-                    }
-                    Op::MakeFunction(dst, index, start) => {
-                        let nested = code.function(usize::from(index));
-                        let chunk = &nested.linked.chunk;
-                        let count = chunk
-                            .params
-                            .iter()
-                            .filter(|param| param.default.is_some())
-                            .count();
-                        let cells = chunk
-                            .captures
-                            .iter()
-                            .map(|capture| match *capture {
-                                Capture::Local(index) => match &reg!(index) {
-                                    Value::Cell(cell) => Rc::clone(cell),
-                                    _ => Rc::default(),
-                                },
-                                Capture::Free(index) => {
-                                    Rc::clone(&function.cells[usize::from(index)])
-                                }
-                            })
-                            .collect();
-                        let defaults = take_range(regs, start, count);
-                        reg!(dst) = Value::Function(Rc::new(Function {
-                            code: nested,
-                            defaults: RefCell::new(defaults),
-                            cells,
-                            owner: RefCell::new(None),
-                        }));
-                    }
-                    Op::MakeClass(dst, name, start) => {
-                        let count = match ops[ip] {
-                            Op::Arity(count) => usize::from(count),
-                            _ => 0,
-                        };
-                        ip += 1;
-                        let bases = take_range(regs, start, count);
-                        let name = code.names[usize::from(name)].as_str();
-                        put(
-                            &mut reg!(dst),
-                            Value::Class(attempt!(self.make_class(name, &bases))),
-                        );
-                    }
-                    Op::Arity(_) => {}
-                    Op::SetMember(target, name, value) => {
-                        if let Value::Class(class) = &reg!(target) {
-                            let name = code.names[usize::from(name)];
-                            self.set_member(class, name, reg!(value).clone());
-                        }
-                    }
-                    Op::Super(dst, src) => {
-                        let owner = function
-                            .owner
-                            .borrow()
-                            .as_ref()
-                            .and_then(std::rc::Weak::upgrade);
-                        let Some(owner) = owner else {
-                            attempt!(Err(raise(
-                                "RuntimeError",
-                                "super() must be used directly inside a method"
-                            )));
-                            continue;
-                        };
-                        let receiver = reg!(src).clone();
-                        reg!(dst) = Value::Super(Rc::new(Super { receiver, owner }));
-                    }
-                    Op::PushHandler(register, target) => fiber.handlers.push(Handler {
-                        frame: current,
-                        target: target as usize,
-                        register: base + usize::from(register),
-                    }),
-                    Op::PopHandler => {
-                        fiber.handlers.pop();
-                    }
-                    Op::Raise(src) => {
-                        let value = reg!(src).clone();
-                        attempt!(Err(self.raise_value(value)));
-                    }
-                    Op::Reraise(src) => {
-                        let value = reg!(src).clone();
-                        let mut error = Raise::object(value.clone());
-                        if let Value::Instance(instance) = &value {
-                            error.origin = instance.origin.borrow().as_deref().cloned();
-                        }
-                        attempt!(Err(error));
-                    }
-                    Op::RaiseNothing => {
-                        attempt!(Err(raise(
-                            "RuntimeError",
-                            "no active exception to raise again"
-                        )));
-                    }
-                    Op::RaiseAssert(src) => {
-                        let text = attempt!(self.str(&reg!(src)));
-                        attempt!(Err(raise("AssertionError", text)));
-                    }
-                    Op::MatchException(dst, exception, expected) => {
-                        let matched =
-                            attempt!(Self::exception_matches(&reg!(exception), &reg!(expected)));
-                        put(&mut reg!(dst), Value::Bool(matched));
-                    }
-                    Op::Cast(src, index) => {
-                        let ty = &code.linked.chunk.types[usize::from(index)];
-                        if !matches_type(&reg!(src), ty) {
-                            attempt!(Err(wrong_type(ty, &reg!(src))));
-                        }
-                    }
-                    Op::Import(dst, name) => {
-                        let name = code.names[usize::from(name)].as_str();
-                        let module = attempt!(self.import(name));
-                        put(&mut reg!(dst), module);
-                    }
-                    Op::ImportFrom(dst, module, name) => {
-                        let module_name = code.names[usize::from(module)].as_str();
-                        let name = code.names[usize::from(name)];
-                        let module = attempt!(self.import(module_name));
-                        let value = attempt!(self.get_attr(&module, name).map_err(|_| {
-                            raise(
-                                "ImportError",
-                                format!(
-                                    "cannot import name `{}` from `{module_name}`",
-                                    name.as_str()
-                                ),
-                            )
-                        }));
-                        put(&mut reg!(dst), value);
-                    }
-                    Op::Format(repr, dst, src, spec) => {
-                        let value = &reg!(src);
-                        let text = match value {
-                            Value::Str(_) if !repr && spec == NO_NAME => value.clone(),
-                            value => {
-                                let spec = match code.linked.chunk.constants.get(usize::from(spec))
-                                {
-                                    Some(Constant::String(spec)) => spec.as_str(),
-                                    _ => "",
-                                };
-                                Value::str(attempt!(self.format(value, repr, spec)))
-                            }
-                        };
-                        put(&mut reg!(dst), text);
-                    }
-                    Op::Concat(dst, start, count) => {
-                        let start = usize::from(start);
-                        let parts = &regs[start..start + usize::from(count)];
-                        let mut text = String::new();
-                        for part in parts {
-                            match part {
-                                Value::Str(part) => text.push_str(part),
-                                Value::Int(number) => {
-                                    let _ = write!(text, "{number}");
-                                }
-                                part => text.push_str(&attempt!(self.format(part, false, ""))),
-                            }
-                        }
-                        put(&mut reg!(dst), Value::str(text));
-                    }
-                    Op::Await(dst, src) => {
-                        let value = reg!(src).clone();
-                        let Some(pending) = http::take_pending(&value) else {
-                            put(&mut reg!(dst), value);
-                            continue;
-                        };
-                        if fiber.can_park {
-                            fiber.awaiting = base + usize::from(dst);
-                            fiber.frames[current].ip = ip;
-                            return Ok(Step::Parked(pending));
-                        }
-                        self.output.flush();
-                        let finished = attempt!(http::finish(pending));
-                        put(&mut reg!(dst), finished.into_value());
-                    }
-                    Op::Echo(src) => {
-                        if !matches!(reg!(src), Value::None) {
-                            let text = attempt!(self.repr(&reg!(src)));
-                            self.output.write(&text);
-                            self.output.write("\n");
+                        callee => {
+                            let callee = callee.clone();
+                            let args = take_range(regs, start + 1, count);
+                            finish_call!(self.prepare(&callee, args, Vec::new()), start);
                         }
                     }
                 }
+                Op::CallMethod(..) | Op::CallMethodOn(..) => {
+                    let (start, receiver, name, count) = match op {
+                        Op::CallMethodOn(count, start, receiver, name) => {
+                            (start, receiver, name, usize::from(count))
+                        }
+                        Op::CallMethod(start, name, count) => {
+                            (start, start, name, usize::from(count))
+                        }
+                        _ => continue,
+                    };
+                    if receiver != start {
+                        let value = reg!(receiver).clone();
+                        put(&mut reg!(start), value);
+                    }
+                    let name = code.names[usize::from(name)];
+                    match attempt!(self.method(&reg!(start), name)) {
+                        Target::Bound(callee) => {
+                            let args = take_range(regs, start, count + 1);
+                            finish_call!(self.prepare(&callee, args, Vec::new()), start);
+                        }
+                        Target::Plain(callee) => {
+                            let args = take_range(regs, start + 1, count);
+                            self.in_async = code.linked.chunk.is_async;
+                            finish_call!(self.prepare(&callee, args, Vec::new()), start);
+                        }
+                    }
+                }
+                Op::CallKeywords(start, count, names) => {
+                    let callee = reg!(start).clone();
+                    let names = &code.linked.chunk.keywords[usize::from(names)];
+                    let mut args = take_range(regs, start + 1, usize::from(count));
+                    let values = args.split_off(args.len() - names.len());
+                    let keywords = names.iter().cloned().zip(values).collect();
+                    self.in_async = code.linked.chunk.is_async;
+                    finish_call!(self.prepare(&callee, args, keywords), start);
+                }
+                Op::CallSpread(start) => {
+                    let callee = reg!(start).clone();
+                    let (args, keywords) = attempt!(spread(&reg!(start + 1), &reg!(start + 2)));
+                    self.in_async = code.linked.chunk.is_async;
+                    finish_call!(self.prepare(&callee, args, keywords), start);
+                }
+                Op::Return(_) | Op::ReturnNone => {
+                    let value = match op {
+                        Op::Return(src) => std::mem::take(&mut reg!(src)),
+                        _ => Value::None,
+                    };
+                    if current == 0 {
+                        return Ok(Step::Done(fiber.leave(value)));
+                    }
+                    fiber.pop(value);
+                    continue 'frame;
+                }
+                Op::PushHandler(register, target) => fiber.handlers.push(Handler {
+                    frame: current,
+                    target: target as usize,
+                    register: base + usize::from(register),
+                }),
+                Op::PopHandler => {
+                    fiber.handlers.pop();
+                }
+                Op::Context(dst, is_caller) => {
+                    fiber.frames[current].ip = ip as u32;
+                    let value = if is_caller {
+                        fiber.caller()
+                    } else {
+                        fiber.handled()
+                    };
+                    fiber.registers[base + usize::from(dst)] = value;
+                    continue;
+                }
+                Op::Await(dst, src) => {
+                    let value = reg!(src).clone();
+                    let Some(pending) = http::take_pending(&value) else {
+                        put(&mut reg!(dst), value);
+                        fiber.frames[current].ip = ip as u32;
+                        continue;
+                    };
+                    if fiber.can_park {
+                        fiber.awaiting = base + usize::from(dst);
+                        fiber.frames[current].ip = ip as u32;
+                        return Ok(Step::Parked(pending));
+                    }
+                    self.output.flush();
+                    let finished = attempt!(http::finish(pending));
+                    let value = attempt!(finished.into_value(self));
+                    put(&mut reg!(dst), value);
+                }
+                op => attempt!(self.step(op, &function, regs, ip)),
             }
+            fiber.frames[current].ip = ip as u32;
         }
     }
 
     /// Moves control to the innermost handler, or fails when there is none.
     fn unwind(&self, fiber: &mut Fiber, mut error: Box<Raise>) -> Result<()> {
         if error.origin.is_none() {
-            error.origin = fiber.frames.last().map(location);
+            error.origin = fiber.locations().find(|it| !it.is_generated());
         }
+        let again = usize::from(std::mem::take(&mut error.again));
         let Some(handler) = fiber.handlers.pop() else {
-            error.trace.extend(fiber.frames.iter().rev().map(location));
+            let places = fiber.locations().skip(again);
+            error.trace.extend(places.filter(|it| !it.is_generated()));
             return Err(error);
         };
-        fiber.frames.truncate(handler.frame + 1);
+        // An exception that is raised again and again must not grow without end.
+        let left = fiber.frames.len() - handler.frame;
+        let room = MAX_TRACE.saturating_sub(error.trace.len());
+        let places = fiber.locations().take(left).skip(again).take(room);
+        error.trace.extend(places.filter(|it| !it.is_generated()));
+        fiber.truncate(handler.frame + 1);
         let frame = &mut fiber.frames[handler.frame];
-        frame.ip = handler.target;
-        let end = frame.base + frame.function.code.registers;
+        frame.ip = handler.target as u32;
+        let end = frame.base as usize + fiber.functions[handler.frame].code.registers;
         for slot in &mut fiber.registers[end..] {
             *slot = Value::Undef;
         }
@@ -1480,7 +1146,7 @@ impl Vm {
         Ok(())
     }
 
-    fn format(&mut self, value: &Value, repr: bool, spec: &str) -> Result<String> {
+    pub fn format(&mut self, value: &Value, repr: bool, spec: &str) -> Result<String> {
         if repr {
             let text = self.repr(value)?;
             return format_value(&Value::None, &text, spec);
@@ -1491,6 +1157,11 @@ impl Vm {
             let text = self.call(&function, vec![value.clone(), Value::str(spec)])?;
             return self.str(&text);
         }
+        if let Value::Moment(moment) = value
+            && !spec.is_empty()
+        {
+            return moment.format(spec);
+        }
         let text = if matches!(value, Value::Int(_) | Value::Float(_)) && !spec.is_empty() {
             String::new()
         } else {
@@ -1499,7 +1170,7 @@ impl Vm {
         format_value(value, &text, spec)
     }
 
-    fn extend_arguments(&mut self, target: &Value, source: &Value) -> Result<()> {
+    pub fn extend_arguments(&mut self, target: &Value, source: &Value) -> Result<()> {
         match target {
             Value::List(items) => {
                 let added = self.collect(source)?;
@@ -1536,38 +1207,157 @@ impl Vm {
 }
 
 impl Fiber {
-    #[inline]
-    fn push(
-        &mut self,
-        function: Rc<Function>,
-        base: usize,
-        target: usize,
-        instance: Option<Value>,
-    ) -> Result<()> {
+    /// Starts a call whose arguments sit at `base`.
+    #[allow(clippy::inline_always)] // Part of every call. Outlined, it makes calls 30 % slower.
+    #[inline(always)]
+    pub fn push(&mut self, function: Rc<Function>, base: usize, target: usize) -> Result<()> {
         if self.frames.len() >= MAX_FRAMES {
             return Err(raise("RecursionError", "maximum recursion depth exceeded"));
         }
-        let end = base + function.code.registers;
+        let code = &function.code;
+        let end = base + code.registers;
         if self.registers.len() < end {
-            self.registers.resize(end.max(64) * 2, Value::Undef);
+            self.grow(end);
         }
         // The caller may have used these registers as temporaries, and a variable that was
         // never set has to be recognizable.
-        for slot in &mut self.registers[base + function.code.arity..base + function.code.locals] {
-            put(slot, Value::Undef);
+        for slot in &mut self.registers[base + code.arity..base + code.locals] {
+            place!(slot, Value::Undef);
         }
+        self.functions.push(function);
         self.frames.push(Frame {
-            function,
             ip: 0,
-            base,
-            target,
-            instance,
+            base: base as u32,
+            target: target as u32,
+            constructs: false,
         });
         Ok(())
     }
 
+    #[cold]
+    fn grow(&mut self, end: usize) {
+        self.registers.resize(end.max(64) * 2, Value::Undef);
+    }
+
+    /// Makes the innermost call return `instance` instead of its own result.
+    fn construct(&mut self, instance: Value) {
+        if let Some(frame) = self.frames.last_mut() {
+            frame.constructs = true;
+            self.instances.push(instance);
+        }
+    }
+
+    /// Ends the innermost call and returns its value.
+    #[inline]
+    fn leave(&mut self, value: Value) -> Value {
+        match self.end() {
+            Some(frame) if frame.constructs => self.instances.pop().unwrap_or(value),
+            _ => value,
+        }
+    }
+
+    /// Ends the innermost call and gives its value to the caller.
+    #[inline]
+    pub fn pop(&mut self, value: Value) {
+        if let Some(frame) = self.end() {
+            let value = if frame.constructs {
+                self.instances.pop().unwrap_or(value)
+            } else {
+                value
+            };
+            put(&mut self.registers[frame.target as usize], value);
+        }
+    }
+
+    /// Ends the innermost call with the value of one of its registers, or with `None`.
+    #[allow(clippy::inline_always)] // Part of every call. Outlined, it makes calls 30 % slower.
+    #[inline(always)]
+    pub fn give(&mut self, src: Option<usize>) {
+        let Some(&frame) = self.frames.last() else {
+            return;
+        };
+        let target = frame.target as usize;
+        let src = src.map(|src| frame.base as usize + src);
+        if frame.constructs {
+            self.pop(Value::None);
+            return;
+        }
+        // Simple results go straight to their place instead of through memory.
+        match src.map(|src| &mut self.registers[src]) {
+            None => {
+                self.end();
+                place!(&mut self.registers[target], Value::None);
+            }
+            Some(&mut Value::Int(value)) => {
+                self.end();
+                put_int(&mut self.registers[target], value);
+            }
+            Some(value) => {
+                let value = std::mem::take(value);
+                self.pop(value);
+            }
+        }
+    }
+
+    /// Removes the innermost call.
+    #[allow(clippy::inline_always)] // Part of every call. Outlined, it makes calls 30 % slower.
+    #[inline(always)]
+    fn end(&mut self) -> Option<Frame> {
+        let frame = self.frames.pop()?;
+        let function = self.functions.pop()?;
+        let base = frame.base as usize;
+        // Frames share registers, so a finished one must not keep values alive.
+        for slot in &mut self.registers[base..base + function.code.registers] {
+            if !slot.is_plain() {
+                release(slot);
+            }
+        }
+        Some(frame)
+    }
+
+    /// Returns the places of the active calls, innermost first.
+    fn locations(&self) -> impl Iterator<Item = Location> + '_ {
+        let calls = self.frames.iter().zip(&self.functions).rev();
+        calls.map(|(frame, function)| location(frame, function))
+    }
+
+    /// The exception that the innermost `except` block handles.
+    fn handled(&self) -> Value {
+        for (frame, function) in self.frames.iter().zip(&self.functions).rev() {
+            let chunk = &function.code.linked.chunk;
+            // Inner blocks end first, so they come first.
+            let block = chunk.handled.iter().find(|block| block.covers(frame.ip));
+            if let Some(block) = block {
+                return self.registers[frame.base as usize + usize::from(block.register)].clone();
+            }
+        }
+        Value::None
+    }
+
+    /// Function, file, and line of the innermost call outside modules such as `logging`.
+    fn caller(&self) -> Value {
+        let Some(place) = self.locations().find(|place| !place.is_generated()) else {
+            return Value::tuple(vec![Value::str("?"), Value::str("?"), Value::Int(0)]);
+        };
+        let line = line_of(&place.source.source, place.span);
+        let line = i64::try_from(line).unwrap_or_default();
+        let name = Value::str(&*place.source.name);
+        Value::tuple(vec![Value::str(place.function), name, Value::Int(line)])
+    }
+
+    /// Drops the calls above a depth.
+    fn truncate(&mut self, depth: usize) {
+        let removed = self.frames.drain(depth..);
+        self.functions.truncate(depth);
+        let constructing = removed.filter(|frame| frame.constructs).count();
+        let kept = self.instances.len() - constructing;
+        self.instances.truncate(kept);
+    }
+
     fn reset(&mut self) {
         self.frames.clear();
+        self.functions.clear();
+        self.instances.clear();
         self.handlers.clear();
         self.registers.fill_with(Value::default);
         self.can_park = false;
@@ -1575,23 +1365,46 @@ impl Fiber {
 }
 
 /// Writes a register. Numbers need no cleanup, so replacing one skips the drop code.
-#[inline]
-fn put(slot: &mut Value, value: Value) {
-    let old = std::mem::replace(slot, value);
-    if old.is_plain() {
-        std::mem::forget(old);
+///
+/// The old value goes first. The new one is then written straight from processor registers
+/// instead of being assembled in memory, which is several times faster.
+#[allow(clippy::inline_always)] // Outlined, the value would travel through memory.
+#[inline(always)]
+pub fn put(slot: &mut Value, value: Value) {
+    place!(slot, value);
+}
+
+/// Writes an integer into a register.
+#[allow(clippy::inline_always)] // Outlined, the value would travel through memory.
+#[inline(always)]
+pub fn put_int(slot: &mut Value, value: i64) {
+    /// Replaces a value of another type.
+    #[inline(never)]
+    fn replace(slot: &mut Value, value: i64) {
+        *slot = Value::Int(value);
+    }
+    if let Value::Int(old) = slot {
+        *old = value;
+    } else {
+        replace(slot, value);
     }
 }
 
-fn location(frame: &Frame) -> Location {
-    let code = &frame.function.code;
+/// Drops the value of a register.
+#[inline(never)]
+pub fn release(slot: &mut Value) {
+    *slot = Value::Undef;
+}
+
+fn location(frame: &Frame, function: &Function) -> Location {
+    let code = &function.code;
     let chunk = &code.linked.chunk;
     Location {
         function: code.name().to_string(),
         source: Arc::clone(&chunk.source),
         span: chunk
             .spans
-            .get(frame.ip.saturating_sub(1))
+            .get(frame.ip.saturating_sub(1) as usize)
             .copied()
             .unwrap_or_default(),
     }
@@ -1614,33 +1427,7 @@ fn linearize(bases: &[Rc<Class>]) -> Vec<Rc<Class>> {
     out
 }
 
-fn cached_field(cache: &AttrCache, instance: &Instance, version: u32) -> Option<Value> {
-    match cache.found {
-        Found::Field(slot) if cache.class == instance.class.id && cache.version == version => {
-            instance.field_at(slot)
-        }
-        _ => None,
-    }
-}
-
-fn cached_method(cache: &AttrCache, receiver: &Value, version: u32) -> Option<Target> {
-    if cache.version != version {
-        return None;
-    }
-    match (&cache.found, receiver) {
-        (Found::Function(function), Value::Instance(instance))
-            if cache.class == instance.class.id =>
-        {
-            Some(Target::Bound(Value::Function(Rc::clone(function))))
-        }
-        (Found::Native(native), receiver) if cache.class == receiver.builtin_type() as u32 => {
-            Some(Target::Bound(Value::Native(native)))
-        }
-        _ => None,
-    }
-}
-
-fn take_range(regs: &mut [Value], start: u16, count: usize) -> Vec<Value> {
+pub fn take_range(regs: &mut [Value], start: u16, count: usize) -> Vec<Value> {
     let start = usize::from(start);
     regs[start..start + count]
         .iter_mut()
@@ -1648,7 +1435,7 @@ fn take_range(regs: &mut [Value], start: u16, count: usize) -> Vec<Value> {
         .collect()
 }
 
-fn make_set(items: Vec<Value>) -> Result {
+pub fn make_set(items: Vec<Value>) -> Result {
     let mut set = Dict::with_capacity(items.len());
     for item in items {
         set.insert(item, Value::None)?;
@@ -1656,7 +1443,7 @@ fn make_set(items: Vec<Value>) -> Result {
     Ok(Value::set(set))
 }
 
-fn make_dict(items: Vec<Value>) -> Result {
+pub fn make_dict(items: Vec<Value>) -> Result {
     let mut dict = Dict::with_capacity(items.len() / 2);
     let mut items = items.into_iter();
     while let (Some(key), Some(value)) = (items.next(), items.next()) {
@@ -1684,6 +1471,9 @@ fn spread(args: &Value, keywords: &Value) -> Result<Arguments> {
     Ok((args, named))
 }
 
+/// Last parameter of a native that takes any keyword: the unknown keywords arrive in a dict there.
+const KEYWORDS: &str = "**";
+
 /// Returns whether a value satisfies an annotation.
 pub fn matches_type(value: &Value, ty: &Type) -> bool {
     match (ty, value) {
@@ -1698,11 +1488,123 @@ pub fn matches_type(value: &Value, ty: &Type) -> bool {
         | (Type::Dict, Value::Dict(_))
         | (Type::Set, Value::Set(_)) => true,
         (Type::Class(name), Value::Instance(instance)) => instance.class.inherits_name(name),
+        _ => matches_generic(value, ty),
+    }
+}
+
+/// Checks every element of a collection, and every member of a union.
+#[inline(never)]
+fn matches_generic(value: &Value, ty: &Type) -> bool {
+    match (ty, value) {
+        (Type::Union(members), _) => members.iter().any(|member| matches_type(value, member)),
+        (Type::ListOf(item), Value::List(items)) => {
+            items.borrow().iter().all(|value| matches_type(value, item))
+        }
+        (Type::SetOf(item), Value::Set(items)) => {
+            let items = items.borrow();
+            items.iter().all(|(value, _)| matches_type(value, item))
+        }
+        (Type::DictOf(pair), Value::Dict(items)) => items
+            .borrow()
+            .iter()
+            .all(|(key, value)| matches_type(key, &pair.0) && matches_type(value, &pair.1)),
+        (Type::TupleAll(item), Value::Tuple(items)) => {
+            items.iter().all(|value| matches_type(value, item))
+        }
+        (Type::TupleOf(types), Value::Tuple(items)) => {
+            types.len() == items.len()
+                && types
+                    .iter()
+                    .zip(items.iter())
+                    .all(|(ty, value)| matches_type(value, ty))
+        }
+        (Type::Bytes, Value::Bytes(_)) => true,
+        (Type::Moment(kind), Value::Moment(moment)) => moment.kind() == *kind,
+        // The type came through another module of the program.
+        (Type::Class(name), Value::Moment(moment)) => moment.kind().name() == name,
+        (Type::Class(name), Value::Host(object)) => object.kind().name() == name,
         _ => false,
     }
 }
 
-fn check_params(code: &Code, args: &[Value]) -> Result<()> {
+/// Finds the first part of a collection that breaks its type, and describes it.
+///
+/// `path` collects the indexes that lead to it, such as `["items"][2]`.
+fn describe_mismatch(value: &Value, ty: &Type, path: &mut String) -> String {
+    let found = || format!("`{}`", value.type_name());
+    // Follow the member of a union that has the right shape.
+    let shaped = ty.members().iter().find(|ty| match ty {
+        Type::ListOf(_) => matches!(value, Value::List(_)),
+        Type::SetOf(_) => matches!(value, Value::Set(_)),
+        Type::DictOf(_) => matches!(value, Value::Dict(_)),
+        Type::TupleOf(_) | Type::TupleAll(_) => matches!(value, Value::Tuple(_)),
+        _ => false,
+    });
+    let Some(ty) = shaped else {
+        return found();
+    };
+    let mut inside = |index: String, value: &Value, ty: &Type| {
+        path.push_str(&index);
+        describe_mismatch(value, ty, path)
+    };
+    match (ty, value) {
+        (Type::ListOf(item), Value::List(items)) => {
+            let items = items.borrow();
+            let wrong = items
+                .iter()
+                .enumerate()
+                .find(|(_, value)| !matches_type(value, item));
+            wrong.map_or_else(found, |(index, value)| {
+                inside(format!("[{index}]"), value, item)
+            })
+        }
+        (Type::TupleAll(item), Value::Tuple(items)) => {
+            let wrong = items
+                .iter()
+                .enumerate()
+                .find(|(_, value)| !matches_type(value, item));
+            wrong.map_or_else(found, |(index, value)| {
+                inside(format!("[{index}]"), value, item)
+            })
+        }
+        (Type::TupleOf(types), Value::Tuple(items)) => {
+            if types.len() != items.len() {
+                return format!("a tuple of length {}", items.len());
+            }
+            let mut pairs = types.iter().zip(items.iter()).enumerate();
+            let wrong = pairs.find(|(_, (ty, value))| !matches_type(value, ty));
+            wrong.map_or_else(found, |(index, (ty, value))| {
+                inside(format!("[{index}]"), value, ty)
+            })
+        }
+        (Type::SetOf(item), Value::Set(items)) => {
+            let items = items.borrow();
+            let wrong = items.iter().find(|(value, _)| !matches_type(value, item));
+            wrong.map_or_else(found, |(value, _)| {
+                format!("an element of type `{}`", value.type_name())
+            })
+        }
+        (Type::DictOf(pair), Value::Dict(items)) => {
+            for (key, value) in items.borrow().iter() {
+                let shown = match key {
+                    Value::Str(key) => format!("{:?}", &***key),
+                    Value::Int(key) => key.to_string(),
+                    key => key.type_name(),
+                };
+                if !matches_type(key, &pair.0) {
+                    return format!("the key {shown} of type `{}`", key.type_name());
+                }
+                if !matches_type(value, &pair.1) {
+                    return inside(format!("[{shown}]"), value, &pair.1);
+                }
+            }
+            found()
+        }
+        _ => found(),
+    }
+}
+
+pub fn check_params(code: &Code, args: &[Value]) -> Result<()> {
     for (param, value) in code.linked.chunk.params.iter().zip(args) {
         if matches!(param.kind, ParamKind::Normal | ParamKind::KeywordOnly)
             && !matches_type(value, &param.ty)
@@ -1723,24 +1625,47 @@ fn check_rest(code: &Code, args: &[Value]) -> Result<()> {
     Ok(())
 }
 
-fn wrong_type(expected: &Type, value: &Value) -> Box<Raise> {
+pub fn wrong_type(expected: &Type, value: &Value) -> Box<Raise> {
+    let mut path = String::new();
+    let found = describe_mismatch(value, expected, &mut path);
+    let place = if path.is_empty() {
+        String::new()
+    } else {
+        format!(" at `{path}`")
+    };
+    raise_code(
+        "TypeError",
+        ErrorCode::RuntimeAnnotMismatch,
+        format!("expected `{expected}`, found {found}{place}"),
+    )
+}
+
+/// Error about a value that does not fit a declared field.
+pub fn wrong_field(class: &Class, name: Sym, expected: &Type, value: &Value) -> Box<Raise> {
+    let mut path = String::new();
+    let found = describe_mismatch(value, expected, &mut path);
+    let name = name.as_str();
+    let place = if path.is_empty() {
+        String::new()
+    } else {
+        format!(" at `{name}{path}`")
+    };
     raise_code(
         "TypeError",
         ErrorCode::RuntimeAnnotMismatch,
         format!(
-            "expected `{}`, found `{}`",
-            expected.name(),
-            value.type_name()
+            "field `{name}` of `{}` expects `{expected}`, found {found}{place}",
+            class.name
         ),
     )
 }
 
-fn undefined(name: &str) -> Box<Raise> {
+pub fn undefined(name: &str) -> Box<Raise> {
     raise("NameError", format!("undefined name `{name}`"))
 }
 
 /// A captured variable was read before it was set. The source text holds its name.
-fn unset_cell(code: &Code, ip: usize) -> Box<Raise> {
+pub fn unset_cell(code: &Code, ip: usize) -> Box<Raise> {
     let chunk = &code.linked.chunk;
     let name = chunk
         .spans

@@ -1,0 +1,65 @@
+import base64
+
+data = b"Hello, \x00\xff\n'\"\\"
+print(data, repr(b"it's"), b'', rb"\d\n", b"a" b"b")
+print(len(data), data[0], data[-1], data[1:5], data[::-1], data[2:2], data[::3])
+print(list(b"abc"), tuple(b""), sorted(b"cab"), [x + 1 for x in b"\x01\x02"])
+print(b"a" + b"b", b"ab" * 3, 2 * b"x", b"x" * 0, b"x" * -1)
+print(b"a" < b"b", b"a" < b"", b"ab" == b"ab", b"a" != b"b", b"a" == "a")
+print(b"ell" in data, 72 in data, 73 in data, b"" in b"")
+print(bool(b""), bool(b"\x00"), hash(b"ab") == hash(b"a" + b"b"))
+print({b"k": 1}[b"k"], len({b"a", b"a", b"b"}))
+print(isinstance(data, bytes), isinstance("x", bytes), type(data), bytes)
+print(bytes(), bytes(3), bytes([1, 2, 255]), bytes(b"x"), bytes(range(3)), bytes("й", "utf-8"))
+
+text = "Привет, мир! 🙂"
+print(text.encode(), len(text.encode("utf-8")), text.encode().decode() == text)
+print("café".encode("latin-1"), b"caf\xe9".decode("latin-1"), "abc".encode("ascii"))
+print("né!".encode("ascii", "ignore"), "né!".encode("ascii", "replace"))
+print(b"a\xffb\xe2\x82".decode("utf-8", "replace"), b"a\xffb".decode("utf-8", "ignore"))
+print(b"a\xffb".decode("ascii", "replace"))
+
+print(b"a,b,,c".split(b","), b"a,b,c".split(b",", 1), b"  a  b c ".split(), b"  a  b c ".split(None, 1))
+print(b"".split(), b"".split(b","), b", ".join([b"a", b"b"]), b"".join([]))
+print(b"banana".replace(b"an", b"AN"), b"banana".replace(b"a", b"", 2), b"ab".replace(b"", b"-"))
+print(b"banana".find(b"an"), b"banana".rfind(b"an"), b"banana".find(b"x"), b"banana".count(b"an"), b"abc".count(b""))
+print(b"banana".index(b"na"), b"banana".find(110), b"aaaa".count(b"aa"), b"abc".rfind(b""))
+print(b"  x ".strip(), b"  x ".lstrip(), b"  x ".rstrip(), b"xxaxx".strip(b"x"), b"   ".strip())
+print(b"ab".upper(), b"AB\xc9".lower(), b"k=v=w".partition(b"="), b"kv".partition(b"="))
+print(b"prefix-x".removeprefix(b"prefix-"), b"a.txt".removesuffix(b".txt"), b"a".removesuffix(b""))
+print(b"abc".startswith(b"ab"), b"abc".startswith((b"x", b"a")), b"abc".endswith(b"c"))
+print(b"\x01\xab".hex(), b"\x01\xab\x10".hex(":"), bytes.fromhex("01 ab10"), bytes.fromhex(""))
+print(base64.b64encode(b"any carnal pleas\xff\xfe"), base64.b64decode("YW55"), base64.b64decode(b"YQ=="))
+print(base64.urlsafe_b64encode(b"\xfb\xff"), base64.urlsafe_b64decode("-_8="))
+
+
+def attempt(work):
+    try:
+        print("no error", work())
+    except Exception as err:
+        print(type(err).__name__)
+
+
+attempt(lambda: b"\xff".decode())
+attempt(lambda: "é".encode("ascii"))
+attempt(lambda: b"a"[5])
+attempt(lambda: b"a" + "b")
+attempt(lambda: b"a" < "b")
+attempt(lambda: bytes([256]))
+attempt(lambda: bytes(-1))
+attempt(lambda: bytes("x"))
+attempt(lambda: b"a".index(b"b"))
+attempt(lambda: b"a".split(b""))
+attempt(lambda: bytes.fromhex("abc"))
+attempt(lambda: "a" in b"a")
+attempt(lambda: 300 in b"a")
+attempt(lambda: b",".join(["a"]))
+attempt(lambda: b"x".decode("nope"))
+try:
+    b"ab\xff".decode()
+except UnicodeDecodeError as err:
+    print(isinstance(err, ValueError), err)
+try:
+    b"ab\xe2\x82".decode()
+except UnicodeError as err:
+    print(err)

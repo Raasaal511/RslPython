@@ -113,6 +113,10 @@ cd RslPython
 cargo install --path crates/rslpython --locked
 ```
 
+### VS Code
+
+Расширение в папке [`editors/vscode`](editors/vscode) подсвечивает файлы `.rspy`, показывает ошибки типов в редакторе, запускает программы и тесты. Как его собрать и установить, описано в его README.
+
 ### Проверка и удаление
 
 ```bash
@@ -144,7 +148,8 @@ rslpython hello.rspy
 | `rslpython` | интерактивный режим |
 | `rslpython file.rspy` | запускает программу |
 | `rslpython -c "print(2 ** 100)"` | запускает строку |
-| `rslpython --check file.rspy` | проверяет типы без запуска |
+| `rslpython --check file.rspy` | проверяет типы без запуска, вместо файла можно указать папку |
+| `rslpython test` | запускает тесты проекта |
 | `rslpython --disasm file.rspy` | показывает байткод |
 
 ## Примеры
@@ -209,6 +214,25 @@ curl -X POST -H "Content-Type: application/json" -d '{"name": "rasul"}' http://1
 # {"name":"Rasul"}
 ```
 
+### Проект и тесты
+
+Папка становится пакетом: `import app.users`, `from app.users import User`, внутри пакета `from .db import connect`. Тесты лежат в файлах `test_*.rspy`:
+
+```python
+from app.prices import total
+from testing import raises
+
+def test_total():
+    prices = [1, 2]
+    assert total(prices) == 4
+
+def test_wrong_type():
+    with raises(TypeError):
+        total(5)
+```
+
+`rslpython test` находит их сам, а под упавшим `assert` показывает значения: `total(prices) is 3`. Код выхода 1 останавливает сборку в CI.
+
 ### Вычисления на всех ядрах
 
 ```python
@@ -235,6 +259,35 @@ print(task.map(count_primes, [50000, 60000, 70000, 80000]))
 ```text
 [5133, 6057, 6935, 7837]
 ```
+
+### Postgres
+
+```python
+import os
+import postgres
+from dataclasses import dataclass
+
+@dataclass
+class User:
+    id: int
+    email: str
+
+db = postgres.Pool(os.getenv("DATABASE_URL"), size=10)
+
+@app.get("/users/{id}")
+async def get_user(req):
+    sql = "select id, email from users where id = $1"
+    return await db.one(sql, [int(req["params"]["id"])], User)
+
+@app.post("/pay")
+async def pay(req):
+    async with db.transaction() as tx:  # исключение отменит всё
+        await tx.execute("update accounts set sum = sum - $1 where id = $2", [5, 1])
+        await tx.execute("update accounts set sum = sum + $1 where id = $2", [5, 2])
+    return "paid"
+```
+
+Драйвер встроен. Все воркеры берут соединения из одного пула, а `await` не задерживает другие запросы. Строки читаются сразу в класс с проверкой типов. Готовый сервис лежит в [`examples/postgres.rspy`](examples/postgres.rspy).
 
 ### HTTP-клиент
 
@@ -329,19 +382,53 @@ print(age_next_year(user["age"]))
 
 Это обычный `TypeError`, его можно поймать через `except`.
 
+### JSON сразу в класс
+
+```python
+import json
+from dataclasses import dataclass
+
+@dataclass
+class Item:
+    title: str
+    price: int
+
+@dataclass
+class Order:
+    id: int
+    items: list[Item]
+    note: str | None = None
+
+order = json.loads('{"id": 7, "items": [{"title": "tea", "price": 3}]}', Order)
+print(order.items[0].title)
+
+try:
+    json.loads('{"id": 8, "items": [{"title": "tea", "price": "3"}]}', Order)
+except ValueError as error:
+    print(error)
+```
+
+```text
+tea
+items[0].price: expected `int`, found `str`
+```
+
+Класс можно передать и в `res.json(Order)` HTTP-клиента, а вместо класса указать тип вроде `list[Order]`. Обработчик `web` может вернуть объект `@dataclass`, он уйдёт как JSON.
+
 ### Когда что проверяется
 
 | Ситуация | Когда видна ошибка |
 | --- | --- |
 | `n: int = "text"` | до запуска |
 | вызов `f("text")`, если `f(n: int)` | до запуска |
+| неизвестное поле или метод, забытый или лишний аргумент, в том числе у классов из других файлов проекта | до запуска |
 | динамическое значение попадает в типизированное имя или параметр | во время работы, на входе |
 | функция с `-> int` вернула не то | до запуска, если тип известен, иначе при возврате |
 | функция с `-> int` закончилась без `return` | при возврате |
 | переменной присвоено значение уже доказанного типа | проверка не нужна и не выполняется |
 | код без аннотаций | как в Python |
 
-Доступные типы: `int`, `float`, `str`, `bool`, `None`, `list`, `tuple`, `dict`, `set` и классы. Наследник подходит там, где ожидается базовый класс.
+Доступные типы: `int`, `float`, `str`, `bool`, `None`, `list`, `tuple`, `dict`, `set` и классы, а также типы элементов (`list[int]`, `dict[str, int]`) и варианты (`str | None`). Наследник подходит там, где ожидается базовый класс. Значение, которое может быть `None`, нужно проверить перед использованием.
 
 `const` запрещает переприсваивание:
 
@@ -356,23 +443,21 @@ LIMIT = 200    # ошибка до запуска
 
 ## Скорость
 
-Один и тот же файл запускается в CPython 3.13 и RslPython, результаты обязаны совпасть. Время полное, вместе с запуском интерпретатора.
+Один и тот же файл запускается в CPython 3.12 и RslPython, результаты обязаны совпасть. Время полное, вместе с запуском интерпретатора: около 2 мс у RslPython и 12 мс у CPython.
 
 | Тест | CPython | RslPython | Быстрее |
 | --- | ---: | ---: | ---: |
-| вызовы функций | 95,2 мс | 23,9 мс | **3,98×** |
-| поиск простых чисел | 104,7 мс | 28,5 мс | **3,68×** |
-| цикл со сложением | 197,6 мс | 56,1 мс | **3,52×** |
-| рекурсия, `fib(28)` | 51,5 мс | 22,5 мс | **2,28×** |
-| словари | 51,0 мс | 41,4 мс | 1,23× |
-| строки | 72,7 мс | 60,9 мс | 1,20× |
-| дробные числа | 73,9 мс | 64,0 мс | 1,15× |
-| методы классов | 63,5 мс | 61,4 мс | 1,03× |
-| списки | 73,3 мс | 90,3 мс | 0,81× |
+| цикл со сложением | 118,2 мс | 11,1 мс | **10,7×** |
+| дробные числа | 62,4 мс | 7,9 мс | **7,9×** |
+| вызовы функций | 40,1 мс | 8,5 мс | **4,7×** |
+| словари | 35,7 мс | 9,2 мс | **3,9×** |
+| поиск простых чисел | 48,4 мс | 12,4 мс | **3,9×** |
+| списки | 37,3 мс | 11,3 мс | **3,3×** |
+| рекурсия, `fib(28)` | 34,0 мс | 11,0 мс | **3,1×** |
+| методы классов | 37,4 мс | 12,7 мс | **2,9×** |
+| строки | 39,5 мс | 14,8 мс | **2,7×** |
 
-Коротко: **целые числа в 2–4 раза быстрее, остальной код примерно как в CPython**, а работа со списками на этой машине пока немного медленнее.
-
-Те же тесты на серверах GitHub: в Windows целые числа быстрее в 2,4–5,4 раза, в macOS (Apple Silicon) в 2,4–6,5 раза. Остальной код там быстрее CPython в 1,1–2,1 раза, включая списки.
+Измерено на Apple M4 под macOS. Отношение зависит от процессора и версии CPython, на старых серверных процессорах оно обычно ниже. Проверь на своём компьютере, команды лежат в [`benches/`](benches/README.md).
 
 Ответ с небольшим JSON, 32 соединения, по 2 воркера:
 
@@ -401,20 +486,27 @@ LIMIT = 200    # ошибка до запуска
 
 ## Ограничения
 
-- Пакеты из PyPI и C-расширения не работают, стандартная библиотека небольшая: `math`, `json`, `time`, `os`, `fs`, `http`, `web`, `task`.
-- Нет `yield`, `match`, `:=`, `bytes`.
-- Нельзя указать тип элементов (`list[int]`) и вариант (`str | None`).
-- Нет драйверов баз данных.
+- Пакеты из PyPI и C-расширения не работают, стандартная библиотека небольшая: `math`, `json`, `re`, `dataclasses`, `datetime`, `zoneinfo`, `time`, `random`, `secrets`, `hashlib`, `hmac`, `uuid`, `base64`, `sys`, `os`, `fs`, `dotenv`, `http`, `web`, `postgres`, `logging`, `task`, `testing`.
+- Нет `yield`, `match` и `:=`.
+- Из баз данных поддерживается только Postgres. Типа `decimal` пока нет, поэтому `numeric` приходит строкой.
 - Сервер говорит по HTTP/1.1 без TLS, для HTTPS поставь перед ним nginx или Caddy.
-- У каждого воркера сервера своя копия глобальных переменных. Общее состояние храни вне процесса, например в базе за отдельным HTTP API.
+- У каждого воркера сервера своя копия глобальных переменных. Общее состояние храни вне процесса, например в Postgres.
 - Объекты, которые ссылаются друг на друга по кругу, не освобождаются из памяти.
 
 ## Планы
 
-- [ ] Postgres
-- [ ] `list[int]`, `str | None`
+Порядок и причины описаны в [docs/roadmap.md](docs/roadmap.md).
+
+- [x] Postgres
+- [x] `list[int]`, `str | None`
+- [x] проверяемые поля классов и классы данных
+- [x] JSON сразу в класс
+- [x] пакеты-папки и `rslpython test`
+- [x] `bytes`, даты и часовые пояса
+- [x] логирование и остановка сервера без потери запросов
+- [x] файлы, `sys.argv`, `.env`, `re`, `random`, `hashlib`, `uuid`
 - [ ] генераторы (`yield`)
-- [ ] логирование и TLS
+- [ ] TLS
 - [ ] компиляция типизированных функций в машинный код
 - [ ] модуль `gpu`
 

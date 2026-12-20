@@ -1,0 +1,41 @@
+# Methods of bytes that work on ASCII letters, with start and end arguments.
+data = b"banana"
+print(data.find(b"an", 2), data.find(b"an", 2, 3), data.rfind(b"an", 0, 4), data.rindex(b"a"), data.index(b"na", -3))
+print(data.count(b"a", 2), data.count(b"", 1, 3), data.count(b"", 9), data.find(b"", 6), data.find(b"", 7), data.rfind(b"", 0, 0))
+print(data.startswith(b"an", 1), data.startswith(b"an", 1, 2), data.endswith(b"na", 0, 5), data.endswith((b"x", b"a")), data.startswith(b"", 7))
+print(data.find(97), data.rfind(110), data.count(110, 3))
+print(b"ab".center(6, b"*"), b"ab".center(5), b"ab".center(1), b"abc".ljust(5, b"-"), b"abc".rjust(5, b"-"), b"ab".ljust(0), b"x".center(4, b"12"[0:1]))
+print(b"-42".zfill(5), b"+4".zfill(4), b"".zfill(2), b"ab".zfill(1), b"7".zfill(3))
+print(b"hello world".capitalize(), b"HELLO".capitalize(), b"".capitalize(), b"hello WORLD".title(), b"1st place".title(), b"it's".title())
+print(b"Hello World".swapcase(), b"abc123".swapcase(), b"\xc9t\xe9".swapcase(), b"\xc9t\xe9".lower(), b"\xe9".upper())
+print(b"a\tb\tc".expandtabs(), b"a\tb\tc".expandtabs(4), b"ab\tc\nd\te".expandtabs(3), b"x\t".expandtabs(0), b"\t".expandtabs(-2))
+print(b"abc".isalnum(), b"abc1".isalnum(), b"".isalnum(), b"abc".isalpha(), b"ab1".isalpha(), b"12".isdigit(), b"1a".isdigit())
+print(b" \t\n\r\x0b\x0c".isspace(), b"a b".isspace(), b"".isspace(), b"abc".isascii(), b"\x80".isascii(), b"".isascii())
+print(b"abc".islower(), b"aBc".islower(), b"123".islower(), b"ABC".isupper(), b"A1".isupper(), b"1".isupper(), b"".isupper())
+print(b"Hello World".istitle(), b"Hello world".istitle(), b"hello".istitle(), b"".istitle(), b"1A".istitle(), b"Ab1Cd".istitle())
+print(b"a\nb\r\nc\rd".splitlines(), b"a\nb\r\nc\rd".splitlines(True), b"a\n".splitlines(), b"".splitlines(), b"\n\n".splitlines(keepends=True))
+print(b"a b c".rsplit(), b"  a  b c ".rsplit(None, 1), b" a b  c ".rsplit(maxsplit=2), b"a,b,,c".rsplit(b","), b"a,b,,c".rsplit(b",", 2), b"".rsplit())
+print(b"a,b,c".rsplit(b",", 0), b"a,b,c".rsplit(b",", -1), b"a  b".rsplit(None, 0), b"k=v=w".rpartition(b"="), b"kv".rpartition(b"="))
+print(b"abc".center(7, b"*"), b"abcdef".translate(None, b"ce"), b"abc".translate(bytes(range(256))), b"abc".translate(bytes([ord("x")] * 256)))
+print(b"abc".translate(bytes(range(1, 257)) if False else bytes(range(256))), b"hello".translate(bytes(range(256)), b"l"))
+print(b"a b".hex(), b"ab".hex(" "), b"\x01\xff".hex(), bytes.fromhex("0a ff"))
+try:
+    b"abc".translate(b"short")
+except ValueError as e:
+    print(e)
+try:
+    b"abc".center(5, b"xy")
+except TypeError as e:
+    print(e)
+try:
+    b"a,b".split(b"")
+except ValueError as e:
+    print(e)
+try:
+    b"a".index(b"z")
+except ValueError as e:
+    print(e)
+try:
+    b"a".rindex(b"z")
+except ValueError as e:
+    print(e)

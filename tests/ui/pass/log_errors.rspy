@@ -1,0 +1,67 @@
+import logging
+
+class Broken:
+    def __str__(self):
+        raise ValueError("no text")
+
+class Manager:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, trace):
+        logging.error("in __exit__", exc_info=True)
+        return True
+
+def pay(depth):
+    if depth == 0:
+        raise ValueError("bad sum")
+    pay(depth - 1)
+
+def again():
+    try:
+        pay(0)
+    except ValueError:
+        raise
+
+def report():
+    logging.exception("in a function that the handler calls")
+
+try:
+    pay(1)
+except ValueError as err:
+    saved = err
+    logging.exception("failed")
+    try:
+        1 / 0
+    except ZeroDivisionError:
+        report()
+    logging.error("the outer one again", exc_info=True)
+
+try:
+    again()
+except ValueError:
+    logging.exception("raised again")
+
+with Manager():
+    pay(0)
+
+try:
+    logging.info("hidden")
+finally:
+    logging.error("nothing is handled here", exc_info=True)
+logging.error("an object", exc_info=saved)
+
+# Bad messages are written as they are.
+logging.error("%d apples", "two")
+logging.error("%s and %s", 1)
+logging.error("%s", 1, 2)
+logging.error("%y", 1)
+logging.error(Broken())
+logging.basicConfig(format="%(request)s %(message)s", force=True)
+logging.error("no such field")
+
+for settings in [{"level": "LOUD"}, {"level": 1.5}, {"json": True, "format": "x"}, {"filename": "/no/such/directory/log"}]:
+    try:
+        logging.basicConfig(force=True, **settings)
+    except (ValueError, TypeError, OSError) as err:
+        print(type(err).__name__, str(err).split(":")[0])

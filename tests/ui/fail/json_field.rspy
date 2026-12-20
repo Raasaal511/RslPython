@@ -1,0 +1,10 @@
+import json
+from dataclasses import dataclass
+
+
+@dataclass
+class Item:
+    price: int
+
+
+json.loads('[{"price": 1}, {"price": "2"}]', list[Item])

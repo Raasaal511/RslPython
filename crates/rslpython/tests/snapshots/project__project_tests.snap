@@ -1,0 +1,97 @@
+---
+source: crates/rslpython/tests/project.rs
+expression: stable(&output.stdout)
+---
+tests/test_users.rspy
+  ok    test_total N ms)
+  FAIL  test_total_wrong N ms)
+  FAIL  test_users N ms)
+  FAIL  test_fields N ms)
+  FAIL  test_in N ms)
+  FAIL  test_raises N ms)
+  ok    test_async N ms)
+  ok    TestThings.test_b N ms)
+  FAIL  TestThings.test_a N ms)
+tests/types_test.rspy
+  FAIL  the file did not run to the end
+
+tests/test_users.rspy: test_total_wrong
+[E0308] Error: AssertionError: bad total
+    ╭─[ tests/test_users.rspy:19:5 ]
+    │
+ 19 │     assert total(xs) == 4, "bad total"
+    │     ──────────┬──────────  
+    │               ╰──────────── AssertionError: bad total
+    │ 
+    │ Note: total(xs) is 3
+────╯
+Printed:
+hello
+
+tests/test_users.rspy: test_users
+[E0308] Error: AssertionError
+    ╭─[ tests/test_users.rspy:24:5 ]
+    │
+ 24 │     assert a == [User(1, ["a"]), User(2, ["c"])]
+    │     ──────────────────────┬─────────────────────  
+    │                           ╰─────────────────────── AssertionError
+    │ 
+    │ Note 1: a is [User(id=1, tags=['a']), User(id=2, tags=['b'])]
+    │ 
+    │ Note 2: [User(1, ["a"]), User(2, ["c"])] is [User(id=1, tags=['a']), User(id=2, tags=['c'])]
+    │ 
+    │ Note 3: first difference at [1].tags[0]: 'b' and 'c'
+────╯
+
+tests/test_users.rspy: test_fields
+[E0308] Error: AssertionError
+    ╭─[ tests/test_users.rspy:29:5 ]
+    │
+ 29 │     assert pairs == {"a": [1, 2, 3]}
+    │     ────────────────┬───────────────  
+    │                     ╰───────────────── AssertionError
+    │ 
+    │ Note 1: pairs is {'a': [1, 2]}
+    │ 
+    │ Note 2: {"a": [1, 2, 3]} is {'a': [1, 2, 3]}
+    │ 
+    │ Note 3: first difference at ['a']: the lengths are 2 and 3
+────╯
+
+tests/test_users.rspy: test_in
+[E0308] Error: AssertionError
+    ╭─[ tests/test_users.rspy:35:5 ]
+    │
+ 35 │     assert 3 in [1, 2]
+    │     ─────────┬────────  
+    │              ╰────────── AssertionError
+────╯
+
+tests/test_users.rspy: test_raises
+[E0308] Error: AssertionError: expected ValueError, but nothing was raised
+    ╭─[ tests/test_users.rspy:42:5 ]
+    │
+ 42 │     with raises(ValueError):
+    │     ──┬─  
+    │       ╰─── AssertionError: expected ValueError, but nothing was raised
+────╯
+
+tests/test_users.rspy: TestThings.test_a
+[E0308] Error: KeyError: 'k'
+    ╭─[ tests/test_users.rspy:60:9 ]
+    │
+ 60 │         raise KeyError("k")
+    │         ─────────┬─────────  
+    │                  ╰─────────── KeyError: 'k'
+────╯
+
+tests/types_test.rspy
+[E0202] Error: cannot assign `str` to annotated name `x: int`
+   ╭─[ tests/types_test.rspy:1:10 ]
+   │
+ 1 │ x: int = "a"
+   │          ─┬─  
+   │           ╰─── cannot assign `str` to annotated name `x: int`
+───╯
+
+7 failed, 3 passed in N ms

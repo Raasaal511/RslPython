@@ -1,0 +1,40 @@
+"""Server for the tests of signals and logs. Settings: PORT, GRACE, LOG."""
+
+import logging
+import os
+import time
+import web
+
+if os.getenv("LOG") is not None:
+    logging.basicConfig(level="INFO", json=True, filename=os.getenv("LOG"))
+log = logging.getLogger("app")
+app = web.App()
+
+@app.get("/")
+async def index(req):
+    return "ready"
+
+@app.get("/slow")
+async def slow(req):
+    print("started")
+    await time.sleep(float(req["query"]["seconds"]))
+    return "finished"
+
+@app.get("/busy")
+async def busy(req):
+    print("started")
+    # What is printed appears when the handler waits.
+    await time.sleep(0)
+    end = time.time() + 20
+    while time.time() < end:
+        pass
+
+@app.get("/fail")
+async def fail(req):
+    # Settings of the program also apply to modules that a worker imports later.
+    import logging as late
+    late.getLogger("late").info("checking", extra={"user": 7})
+    return 1 / 0
+
+app.run(int(os.getenv("PORT")), workers=2, grace=float(os.getenv("GRACE", "10")))
+print("cleaned up")

@@ -1,0 +1,293 @@
+"""Logging that follows the module of Python.
+
+import logging
+
+logging.basicConfig(level=logging.INFO, json=True)
+log = logging.getLogger(__name__)
+log.info("order %s paid", order.id, extra={"user": 7})
+
+Functions of this module never fail because of a bad message: what cannot be formatted is written
+as it is.
+"""
+
+import json as _json
+import _logging
+from datetime import UTC, datetime
+
+NOTSET = 0
+DEBUG = 10
+INFO = 20
+WARNING = 30
+ERROR = 40
+CRITICAL = 50
+
+_NAMES = {NOTSET: "NOTSET", DEBUG: "DEBUG", INFO: "INFO", WARNING: "WARNING", ERROR: "ERROR", CRITICAL: "CRITICAL"}
+
+
+class _Config:
+    def __init__(self):
+        self.ready = False
+        self.format = "%(levelname)s:%(name)s:%(message)s"
+        self.datefmt = None
+        self.filename = None
+        self.json = False
+
+
+_config = _Config()
+
+
+def getLevelName(level):
+    return _NAMES.get(level, f"Level {level}")
+
+
+def _level(value):
+    if isinstance(value, str):
+        for number, name in _NAMES.items():
+            if name == value:
+                return number
+        raise ValueError(f"unknown level {value!r}, expected one of DEBUG, INFO, WARNING, ERROR, CRITICAL")
+    if not isinstance(value, int):
+        raise TypeError(f"level must be int or str, found {type(value).__name__}")
+    return value
+
+
+class Logger:
+    def __init__(self, name, parent):
+        self.name = name
+        self.parent = parent
+        self.level = NOTSET
+
+    def __repr__(self):
+        return f"<Logger {self.name} ({getLevelName(self.getEffectiveLevel())})>"
+
+    def setLevel(self, level):
+        self.level = _level(level)
+
+    def getEffectiveLevel(self):
+        logger = self
+        while logger is not None:
+            if logger.level:
+                return logger.level
+            logger = logger.parent
+        return NOTSET
+
+    def isEnabledFor(self, level):
+        return level >= self.getEffectiveLevel()
+
+    def getChild(self, suffix):
+        return getLogger(suffix if self.parent is None else f"{self.name}.{suffix}")
+
+    def log(self, level, msg, *args, exc_info=None, extra=None):
+        if level >= self.getEffectiveLevel():
+            _emit(self.name, level, msg, args, __exception__ if exc_info is True else exc_info, extra, __caller__)
+
+    def debug(self, msg, *args, exc_info=None, extra=None):
+        if DEBUG >= self.getEffectiveLevel():
+            _emit(self.name, DEBUG, msg, args, __exception__ if exc_info is True else exc_info, extra, __caller__)
+
+    def info(self, msg, *args, exc_info=None, extra=None):
+        if INFO >= self.getEffectiveLevel():
+            _emit(self.name, INFO, msg, args, __exception__ if exc_info is True else exc_info, extra, __caller__)
+
+    def warning(self, msg, *args, exc_info=None, extra=None):
+        if WARNING >= self.getEffectiveLevel():
+            _emit(self.name, WARNING, msg, args, __exception__ if exc_info is True else exc_info, extra, __caller__)
+
+    def error(self, msg, *args, exc_info=None, extra=None):
+        if ERROR >= self.getEffectiveLevel():
+            _emit(self.name, ERROR, msg, args, __exception__ if exc_info is True else exc_info, extra, __caller__)
+
+    def critical(self, msg, *args, exc_info=None, extra=None):
+        if CRITICAL >= self.getEffectiveLevel():
+            _emit(self.name, CRITICAL, msg, args, __exception__ if exc_info is True else exc_info, extra, __caller__)
+
+    def exception(self, msg, *args, exc_info=True, extra=None):
+        self.error(msg, *args, exc_info=exc_info, extra=extra)
+
+
+root = Logger("root", None)
+root.level = WARNING
+_loggers = {}
+
+
+def getLogger(name=None):
+    if not name or name == "root":
+        return root
+    logger = _loggers.get(name)
+    if logger is None:
+        parent = getLogger(".".join(name.split(".")[:-1]))
+        logger = Logger(name, parent)
+        _loggers[name] = logger
+    return logger
+
+
+def basicConfig(level=None, format=None, datefmt=None, filename=None, json=False, force=False):
+    """Says where and how to write. Only the first call counts, unless `force` is set."""
+    if _config.ready and not force:
+        return
+    if json and (format is not None or datefmt is not None):
+        raise ValueError("json=True has its own format, so format and datefmt do not apply")
+    if level is not None:
+        root.setLevel(level)
+    if filename is not None:
+        # A wrong path should fail now and not at the first message.
+        _logging.write("", filename)
+    _config.format = "%(levelname)s:%(name)s:%(message)s" if format is None else format
+    _config.datefmt = datefmt
+    _config.filename = filename
+    _config.json = json
+    _config.ready = True
+
+
+def log(level, msg, *args, exc_info=None, extra=None):
+    basicConfig()
+    root.log(level, msg, *args, exc_info=exc_info, extra=extra)
+
+
+def debug(msg, *args, exc_info=None, extra=None):
+    basicConfig()
+    root.debug(msg, *args, exc_info=exc_info, extra=extra)
+
+
+def info(msg, *args, exc_info=None, extra=None):
+    basicConfig()
+    root.info(msg, *args, exc_info=exc_info, extra=extra)
+
+
+def warning(msg, *args, exc_info=None, extra=None):
+    basicConfig()
+    root.warning(msg, *args, exc_info=exc_info, extra=extra)
+
+
+def error(msg, *args, exc_info=None, extra=None):
+    basicConfig()
+    root.error(msg, *args, exc_info=exc_info, extra=extra)
+
+
+def critical(msg, *args, exc_info=None, extra=None):
+    basicConfig()
+    root.critical(msg, *args, exc_info=exc_info, extra=extra)
+
+
+def exception(msg, *args, exc_info=True, extra=None):
+    basicConfig()
+    root.error(msg, *args, exc_info=exc_info, extra=extra)
+
+
+def _text(value):
+    try:
+        return str(value)
+    except Exception as err:
+        return f"<{type(value).__name__}: str() raised {type(err).__name__}>"
+
+
+def _message(msg, args):
+    text = _text(msg)
+    if not args:
+        return text
+    try:
+        # One dict is for `%(name)s`, as in Python.
+        if len(args) == 1 and isinstance(args[0], dict) and args[0]:
+            return _logging.expand(text, args[0])
+        return _logging.expand(text, args)
+    except Exception as err:
+        return f"{text} {[_text(arg) for arg in args]} (cannot format: {_text(err)})"
+
+
+def _emit(name, level, msg, args, error, extra, caller):
+    message = _message(msg, args)
+    if not isinstance(error, BaseException):
+        error = None
+    if not _config.ready:
+        # Python also shows bare warnings when nothing is configured.
+        if level >= WARNING:
+            _logging.write(message + _trace(error) + "\n")
+        return
+    if _config.json:
+        line = _json_line(name, level, message, error, extra)
+    else:
+        line = _text_line(name, level, message, error, extra, caller)
+    try:
+        _logging.write(line + "\n", _config.filename)
+    except OSError as err:
+        # A full disk must not break the program. The message goes to stderr instead.
+        _logging.write(f"{line}\n{err}\n")
+
+
+def _trace(error):
+    if error is None:
+        return ""
+    lines = [f"\n{type(error).__name__}: {_text(error)}"]
+    for place in _logging.trail(error):
+        lines.append(f"\n  at {place}")
+    return "".join(lines)
+
+
+def _text_line(name, level, message, error, extra, caller):
+    now = datetime.now()
+    function, path, line = caller
+    filename = path.replace("\\", "/").split("/")[-1]
+    millis = now.microsecond // 1000
+    if _config.datefmt is None:
+        shown = f"{now:%Y-%m-%d %H:%M:%S},{millis:03d}"
+    else:
+        shown = now.strftime(_config.datefmt)
+    record = dict(extra) if extra else {}
+    record["asctime"] = shown
+    record["created"] = now.timestamp()
+    record["msecs"] = millis
+    record["levelname"] = getLevelName(level)
+    record["levelno"] = level
+    record["name"] = name
+    record["message"] = message
+    record["funcName"] = function
+    record["pathname"] = path
+    record["filename"] = filename
+    record["module"] = filename.removesuffix(".rspy")
+    record["lineno"] = line
+    record["process"] = _logging.pid()
+    try:
+        text = _logging.expand(_config.format, record)
+    except Exception as err:
+        text = f"{record['levelname']}:{name}:{message} (cannot use the format: {_text(err)})"
+    return text + _trace(error)
+
+
+def _json_line(name, level, message, error, extra):
+    record = {
+        "time": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "level": getLevelName(level),
+        "logger": name,
+        "message": message,
+    }
+    if error is not None:
+        record["error"] = f"{type(error).__name__}: {_text(error)}"
+        record["trace"] = _logging.trail(error)
+    if extra:
+        for key, value in extra.items():
+            record.setdefault(_text(key), value)
+    try:
+        return _json.dumps(record)
+    except Exception:
+        return _json.dumps({key: _plain(value) for key, value in record.items()})
+
+
+def _plain(value):
+    try:
+        _json.dumps(value)
+        return value
+    except Exception:
+        return _text(value)
+
+
+# The HTTP server calls these two. Its logger is named "http".
+_http = getLogger("http")
+
+
+def _access(method, path, status, ms):
+    extra = {"method": method, "path": path, "status": status, "ms": ms}
+    _http.info("%s %s %d %.1f ms", method, path, status, ms, extra=extra)
+
+
+def _failed(method, path, error):
+    _http.error("%s %s failed", method, path, exc_info=error, extra={"method": method, "path": path})

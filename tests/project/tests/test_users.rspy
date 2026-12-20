@@ -1,0 +1,60 @@
+from app import User
+from app.models import total
+from testing import raises
+
+seen = []
+
+
+def setup_function():
+    seen.append(1)
+
+
+def test_total():
+    assert total([1, 2]) == 3 and seen
+
+
+def test_total_wrong():
+    print("hello")
+    xs = [1, 2]
+    assert total(xs) == 4, "bad total"
+
+
+def test_users():
+    a = [User(1, ["a"]), User(2, ["b"])]
+    assert a == [User(1, ["a"]), User(2, ["c"])]
+
+
+def test_fields():
+    pairs = {"a": [1, 2]}
+    assert pairs == {"a": [1, 2, 3]}
+
+
+def test_in():
+    x = None
+    assert not x
+    assert 3 in [1, 2]
+
+
+def test_raises():
+    with raises(ZeroDivisionError) as caught:
+        1 / 0
+    assert "zero" in str(caught.value)
+    with raises(ValueError):
+        pass
+
+
+async def test_async():
+    import time
+    await time.sleep(0.001)
+    assert True
+
+
+class TestThings:
+    def setup_method(self):
+        self.n = 1
+
+    def test_b(self):
+        assert self.n == 1
+
+    def test_a(self):
+        raise KeyError("k")

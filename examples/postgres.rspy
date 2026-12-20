@@ -1,0 +1,72 @@
+# A service that keeps its users in Postgres.
+#
+#   export DATABASE_URL=postgres://user:password@localhost/test
+#   rslpython examples/postgres.rspy
+import logging
+import os
+import postgres
+import web
+from dataclasses import dataclass
+from datetime import datetime
+
+logging.basicConfig(level=logging.INFO, json=True)
+log = logging.getLogger("pay")
+
+db = postgres.Pool(os.getenv("DATABASE_URL"), size=10)
+db.execute("""
+    create table if not exists users (
+        id serial primary key,
+        email text not null unique,
+        balance int not null default 0 check (balance >= 0),
+        created timestamptz not null default now()
+    )
+""")
+
+
+@dataclass
+class User:
+    id: int
+    email: str
+    balance: int
+    created: datetime  # JSON gets it as "2026-12-19T09:00:00+00:00"
+
+
+app = web.App()
+
+
+@app.get("/users")
+async def list_users(req):
+    return await db.query("select * from users order by id", type=User)
+
+
+@app.post("/users")
+async def create_user(req):
+    sql = "insert into users (email, balance) values ($1, 100) returning *"
+    try:
+        user = await db.one(sql, [req["json"]["email"]], User)
+    except postgres.PostgresError as err:
+        if err.code == "23505":  # unique_violation
+            raise web.HttpException(409, "this email is taken")
+        raise
+    return {"status": 201, "body": user}
+
+
+@app.post("/pay/{source}/{target}/{amount}")
+async def pay(req):
+    source = int(req["params"]["source"])
+    target = int(req["params"]["target"])
+    amount = int(req["params"]["amount"])
+    change = "update users set balance = balance + $1 where id = $2"
+    # Both changes happen, or neither does.
+    async with db.transaction() as tx:
+        taken = await tx.execute(change, [-amount, source])
+        given = await tx.execute(change, [amount, target])
+        if taken + given != 2:
+            raise web.HttpException(404, "no such user")
+    log.info("paid", extra={"source": source, "target": target, "amount": amount})
+    return {"paid": amount}
+
+
+# Returns after Ctrl-C or SIGTERM, when the started requests are answered.
+app.run(8080)
+log.info("stopped")

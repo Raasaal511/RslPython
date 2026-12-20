@@ -15,6 +15,9 @@
 | `E0204` | types | return type mismatch |
 | `E0205` | types | annotated name rebound with another type |
 | `E0206` | types | constant reassigned |
+| `E0207` | types | value that may be `None` used without a check |
+| `E0208` | types | unknown field or method |
+| `E0209` | types | missing, extra, or unknown argument |
 | `E0301` | runtime | undefined name |
 | `E0302` | runtime | type error |
 | `E0303` | runtime | division by zero |

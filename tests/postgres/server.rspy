@@ -1,0 +1,59 @@
+# Runs against a real server, see `works_in_handlers` in crates/rsl_vm/src/postgres.rs.
+import postgres
+import time
+import web
+from dataclasses import dataclass
+
+db = postgres.Pool("SERVER_URL", size=4, timeout=20)
+db.execute("""
+    drop schema if exists rslpython_server cascade;
+    create schema rslpython_server;
+    create table rslpython_server.items (id int primary key, name text not null);
+""")
+insert = "insert into rslpython_server.items values ($1, $2)"
+db.execute_many(insert, [[n, f"item {n}"] for n in range(10)])
+
+
+@dataclass
+class Item:
+    id: int
+    name: str
+
+
+app = web.App()
+
+
+@app.get("/item/{id}")
+async def item(req):
+    id = int(req["params"]["id"])
+    return await db.one("select * from rslpython_server.items where id = $1", [id], Item)
+
+
+@app.get("/slow")
+async def slow(req):
+    await db.execute("select pg_sleep(0.5)")
+    return "slow"
+
+
+@app.get("/add")
+async def add(req):
+    async with db.transaction() as tx:
+        next = await tx.value("select max(id) + 1 from rslpython_server.items")
+        await tx.execute(insert, [next, "new"])
+        await time.sleep(0.01)
+        if req["query"]["fail"] == "yes":
+            raise web.HttpException(409, "undone")
+    return "added"
+
+
+@app.get("/count")
+async def count(req):
+    return await db.value("select count(*) from rslpython_server.items")
+
+
+@app.get("/forgotten")
+async def forgotten(req):
+    return db.value("select 1")
+
+
+app.run(PORT, workers=1)

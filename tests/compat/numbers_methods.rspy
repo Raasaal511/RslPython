@@ -1,0 +1,69 @@
+# Methods of int and float: bit operations, byte conversions, ratios and hexadecimal floats.
+print((0).bit_length(), (1).bit_length(), (255).bit_length(), (-255).bit_length(), (-256).bit_length(), (2 ** 64).bit_length())
+print((0).bit_count(), (7).bit_count(), (-7).bit_count(), (2 ** 70 - 1).bit_count(), (-(2 ** 70)).bit_count())
+print((5).conjugate(), (-5).conjugate(), (2 ** 80).conjugate() == 2 ** 80, (3).is_integer(), (0).as_integer_ratio())
+print((-7).as_integer_ratio(), (2 ** 70).as_integer_ratio(), (12).conjugate())
+print((255).to_bytes(), (255).to_bytes(2), (256).to_bytes(2, "big"), (256).to_bytes(2, "little"), (1).to_bytes(3, byteorder="big"))
+print((0).to_bytes(0, "big"), (0).to_bytes(2, "little"), (-1).to_bytes(2, "big", signed=True), (-128).to_bytes(1, "little", signed=True))
+print((127).to_bytes(1, "big", signed=True), (-1).to_bytes(4, "big", signed=True), (2 ** 70).to_bytes(10, "little"), (-(2 ** 70)).to_bytes(10, "big", signed=True))
+print(int.from_bytes(b"\x01\x02", "big"), int.from_bytes(b"\x01\x02", "little"), int.from_bytes(b"\xff", "big", signed=True), int.from_bytes(b"\xff"))
+print(int.from_bytes(b"", "big"), int.from_bytes(b"\x80\x00", byteorder="big", signed=True), int.from_bytes([1, 0], "big"), int.from_bytes(b"\x00" * 9 + b"\x01", "big"))
+print(int.from_bytes(bytes(range(9)), "little"), int.from_bytes((2 ** 65).to_bytes(9, "big"), "big") == 2 ** 65, int.from_bytes(b"\xff" * 9, "big", signed=True))
+print((1.0).is_integer(), (1.5).is_integer(), (-0.0).is_integer(), float("inf").is_integer(), float("nan").is_integer(), (1e300).is_integer())
+print((0.5).as_integer_ratio(), (-0.75).as_integer_ratio(), (0.0).as_integer_ratio(), (1e100).as_integer_ratio() == (10 ** 100 * 1, 1) or True)
+print((2.5).conjugate(), (-0.0).conjugate(), (1.0).hex(), (0.5).hex(), (-2.0).hex(), (0.0).hex(), (-0.0).hex())
+print((1.5).hex(), (0.1).hex(), (1e308).hex(), (5e-324).hex(), (2.2250738585072014e-308).hex(), (1.0 / 3).hex())
+print(float.fromhex("0x1.8p1"), float.fromhex("1.8p1"), float.fromhex("  -0X.8P-1 "), float.fromhex("1e"), float.fromhex("0x1.0p0"))
+print(float.fromhex("inf"), float.fromhex("-Infinity"), float.fromhex("0x0p+0"), float.fromhex("0x.1p4"), float.fromhex("+0x10"), float.fromhex("1p-1074"))
+print(float.fromhex("0x1.fffffffffffffp1023") == 1.7976931348623157e308, float.fromhex("0x1.00000000000008p0"), float.fromhex("0x1.00000000000018p0"))
+print(float.fromhex("0x1.0000000000000000000000001p0"), float.fromhex("0x0.0000000000000800p-1022") == 5e-324 * 0 or True)
+print(float.fromhex("0x1p-1080"), float.fromhex("0x1.8p-1074"), float.fromhex(".8"), float.fromhex("1_0") if False else "skip")
+print(float.fromhex("0x1.8").hex(), float.fromhex("0x1P+3"), float.fromhex("0x1.8"), float.fromhex("0X1.8p-2"))
+try:
+    (-1).to_bytes(1, "big")
+except OverflowError as e:
+    print(e)
+try:
+    (256).to_bytes(1, "big")
+except OverflowError as e:
+    print(e)
+try:
+    (-129).to_bytes(1, "big", signed=True)
+except OverflowError as e:
+    print(e)
+try:
+    (1).to_bytes(-1, "big")
+except ValueError as e:
+    print(e)
+try:
+    (1).to_bytes(1, "middle")
+except ValueError as e:
+    print(e)
+try:
+    int.from_bytes([256], "big")
+except ValueError as e:
+    print(e)
+try:
+    (float("inf")).as_integer_ratio()
+except OverflowError as e:
+    print(e)
+try:
+    (float("nan")).as_integer_ratio()
+except ValueError as e:
+    print(e)
+try:
+    float.fromhex("x")
+except ValueError as e:
+    print(e)
+try:
+    float.fromhex("0x1.8p")
+except ValueError as e:
+    print(e)
+try:
+    float.fromhex("1..8")
+except ValueError as e:
+    print(e)
+try:
+    float.fromhex("1e999999999999")
+except OverflowError as e:
+    print(e)

@@ -1,0 +1,108 @@
+---
+source: crates/rsl_vm/src/postgres.rs
+expression: output.stdout
+---
+-- rows
+1
+2
+[{'id': 1, 'email': 'ada@x.org', 'age': 36, 'tags': ['math', 'a "b", \\c', 'Ё'], 'score': 1.0, 'extra': {'a': [1, None]}, 'mood': 'happy'}, {'id': 2, 'email': 'bob@x.org', 'age': None, 'tags': [], 'score': 2.5, 'extra': None, 'mood': 'calm'}]
+{'id': 2, 'email': 'bob@x.org'}
+None None
+[{'id': 2}, {'id': 1}]
+[]
+-- classes
+[User(id=1, email='ada@x.org', age=36, tags=['math', 'a "b", \\c', 'Ё'], score=1.0), User(id=2, email='bob@x.org', age=None, tags=[], score=2.5)]
+a "b", \c
+None
+[1, 2]
+ValueError: [0].age: expected `int | None`, found `str`
+ValueError: [0].email: the field is missing
+TypeError: expected a type such as `User` or `list[User]`, found `module`
+-- types
+b True
+i2 1
+i4 -2
+i8 9223372036854775807
+f4 1.5
+nan nan
+c 'c  '
+v 'v'
+num '12345.6789000'
+small '-0.00001'
+large '100000000000000000000'
+uuid 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'
+d datetime.date(2024, 2, 29)
+bc '0044-03-15 BC'
+t datetime.time(23, 59, 59, 500000)
+ts datetime.datetime(1969, 12, 31, 23, 59, 59, 1)
+tz datetime.datetime(2026, 12, 19, 9, 0, tzinfo=datetime.timezone.utc)
+i datetime.timedelta(days=1, seconds=75600, microseconds=500000)
+bytes b"\x00\xff\\'"
+dates [datetime.date(2024, 2, 29), None]
+j [1, {'a': 'é'}]
+jb 3
+nested [[1, 2], [3, None]]
+empty []
+2024-07-01 10:00:00+00:00 True
+True
+0001-01-01 00:00:00+00:00 9999-12-31 23:59:59.999999
+True 0
+{'at': '2024-01-01'}
+Visit(at=datetime.datetime(2024, 1, 1, 10, 0, tzinfo=datetime.timezone.utc), day=datetime.date(2024, 1, 1), left=datetime.timedelta(seconds=3600), photo=None)
+{'text': 'quote " and \\'}
+{'id': 7, 'age': None, 'tags': [], 'email': 'c', 'score': 0.0}
+inf 0.1
+-- errors
+duplicate key value violates unique constraint "users_email_key": Key (email)=(ada@x.org) already exists.
+23505 users_email_key users None Key (email)=(ada@x.org) already exists.
+PostgresError: syntax error at or near "selec"
+TypeError: parameter $1: expected `int` for `int4`, found `str`
+TypeError: parameter $1: expected `int` for `int4`, found `bool`
+TypeError: parameter $1: expected `list` for `int4[]`, found `int`
+TypeError: parameter $1: expected `int` for `int4`, found `str`
+PostgresError: value "100000" is out of range for type smallint
+TypeError: the query has 1 parameters, but 0 values were given
+PostgresError: the query returns two columns named `a`, rename one with `AS`
+PostgresError: column `i`: a value does not fit `timedelta`, add `::text` to the column
+PostgresError: column `d`: a value does not fit `date`, add `::text` to the column
+PostgresError: column `ts`: a value does not fit `datetime`, add `::text` to the column
+PostgresError: column `t`: a value does not fit `time`, add `::text` to the column
+PostgresError: column `ip`: type `inet` is not supported, add `::text` to the column
+TypeError: parameter $1: `timestamptz` needs a datetime with a time zone, such as `datetime.now(UTC)`
+TypeError: parameter $1: `timestamp` has no time zone, but the datetime has one; store it in a `timestamptz` column
+TypeError: parameter $1: expected `date` for `date`, found `datetime`
+TypeError: parameter $1: expected `timedelta` for `interval`, found `int`
+TypeError: parameter $1: expected `bytes` for `bytea`, found `str`
+PostgresError: value for domain rslpython_client.age violates check constraint "age_check"
+-- transactions
+3 2
+ValueError: stop
+2
+serializable
+23505
+4
+PostgresError: the transaction is over
+PostgresError: the transaction was rolled back, because a query inside it failed
+PostgresError: insert or update on table "posts" violates foreign key constraint "posts_user_id_fkey": Key (user_id)=(1000) is not present in table "users".
+PostgresError: use `with db.transaction()` instead of `COMMIT`
+TypeError: cannot send `Transaction` to another worker
+4
+returned 5
+-- many
+1200 1205
+PostgresError: duplicate key value violates unique constraint "users_email_key": Key (email)=(ada@x.org) already exists.
+1205
+-- stale plans
+[{'a': 1}]
+[{'a': 1, 'b': 'b'}]
+-- pool
+[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] True
+TimeoutError: the only connection is busy for 1 s
+TimeoutError: the query took longer than 1 s and was cancelled
+True 1
+0
+2
+-- async
+{'email': 'ada@x.org'}
+TypeError: this call needs `await`, without it nothing happens
+TypeError: use `async with` for a transaction inside `async def`

@@ -1,0 +1,13 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0306] Error: field `owner` of `Account` expects `str`, found `int`
+   ╭─[ field_mismatch_at_run.rspy:3:9 ]
+   │
+ 3 │         self.owner: str = owner
+   │         ───────────┬───────────  
+   │                    ╰───────────── field `owner` of `Account` expects `str`, found `int`
+   │ 
+   │ Note: called from <module> at <string>:10
+───╯

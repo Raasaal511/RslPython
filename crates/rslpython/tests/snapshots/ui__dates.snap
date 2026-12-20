@@ -1,0 +1,81 @@
+---
+source: crates/rslpython/tests/ui.rs
+expression: rendered
+---
+[E0208] Error: `datetime` object has no attribute `yaer`
+    ╭─[ dates.rspy:13:11 ]
+    │
+ 13 │     print(event.start.yaer)
+    │           ────────┬───────  
+    │                   ╰───────── `datetime` object has no attribute `yaer`
+────╯
+[E0208] Error: `datetime` object has no attribute `format`
+    ╭─[ dates.rspy:14:11 ]
+    │
+ 14 │     print(event.start.format("%Y"))
+    │           ─────────┬────────  
+    │                    ╰────────── `datetime` object has no attribute `format`
+────╯
+[E0208] Error: type `datetime` has no attribute `current`
+    ╭─[ dates.rspy:15:11 ]
+    │
+ 15 │     print(datetime.current())
+    │           ────────┬───────  
+    │                   ╰───────── type `datetime` has no attribute `current`
+────╯
+[E0208] Error: type `date` has no attribute `yesterday`
+    ╭─[ dates.rspy:16:11 ]
+    │
+ 16 │     print(d.date.yesterday())
+    │           ────────┬───────  
+    │                   ╰───────── type `date` has no attribute `yesterday`
+────╯
+[E0208] Error: `bytes` object has no attribute `encode`
+    ╭─[ dates.rspy:17:11 ]
+    │
+ 17 │     print(event.data.encode())
+    │           ────────┬────────  
+    │                   ╰────────── `bytes` object has no attribute `encode`
+────╯
+[E0202] Error: cannot assign `datetime` to annotated name `day: date`
+    ╭─[ dates.rspy:18:11 ]
+    │
+ 18 │     day = datetime.now()
+    │           ───────┬──────  
+    │                  ╰──────── cannot assign `datetime` to annotated name `day: date`
+────╯
+[E0202] Error: cannot assign `timedelta` to annotated name `name: str`
+    ╭─[ dates.rspy:19:17 ]
+    │
+ 19 │     name: str = event.start - event.start
+    │                 ────────────┬────────────  
+    │                             ╰────────────── cannot assign `timedelta` to annotated name `name: str`
+────╯
+[E0202] Error: field `data` of `Event` is `bytes`, found `str`
+    ╭─[ dates.rspy:21:18 ]
+    │
+ 21 │     event.data = "text"
+    │                  ───┬──  
+    │                     ╰──── field `data` of `Event` is `bytes`, found `str`
+────╯
+[E0203] Error: argument 1 of `Event` expects `datetime`, found `date`
+    ╭─[ dates.rspy:24:12 ]
+    │
+ 24 │ show(Event(date(2024, 1, 1), b""), "2024-01-01")
+    │            ────────┬───────  
+    │                    ╰───────── argument 1 of `Event` expects `datetime`, found `date`
+────╯
+[E0203] Error: argument 2 of `show` expects `date`, found `str`
+    ╭─[ dates.rspy:24:36 ]
+    │
+ 24 │ show(Event(date(2024, 1, 1), b""), "2024-01-01")
+    │                                    ──────┬─────  
+    │                                          ╰─────── argument 2 of `show` expects `date`, found `str`
+────╯
+[E0201] Error: unknown type `datetime.date`; write `from datetime import date` and use `date`
+    ╭─[ dates.rspy:25:7 ]
+    │
+ 25 │ when: datetime.date = date(2024, 1, 1)
+    │       ──────┬──────  
+    │             ╰──────── unknown type `datetime.date`; write `from datetime import date` and use `date`
+────╯

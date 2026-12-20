@@ -1,0 +1,24 @@
+# Several names on one `import` line, with and without aliases.
+import json, os as system, math
+from math import floor, ceil as up
+
+print(json.dumps([1, 2]), system.getenv("NO_SUCH_VARIABLE_HERE_9"), math.floor(2.5), floor(3.5), up(1.2))
+
+
+def load(text):
+    import json, math as m
+    return json.loads(text), m.sqrt(16)
+
+
+print(load('{"a": [1]}'))
+
+if True: import json, math as m2; print(m2.floor(7.5))
+if not False:
+    import os as s, json
+    print(s.getenv("NO_SUCH_VARIABLE_HERE_9", "fallback"), json.loads("true"))
+
+import math, json, os as operating
+for index in range(2):
+    import math as again, json as back
+    print(index, again.floor(index + 0.5), back.dumps(index))
+print(operating.getenv("NO_SUCH_VARIABLE_HERE_9", "x"), math.pi > 3)

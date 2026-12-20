@@ -1,0 +1,45 @@
+1 3 3 2 2 0
+[3, 1, 2, 1] [3, 1, 2, 1, 5] [] False
+['d', 'a', 3, 1, 2, 1, 'b', 5, 'c']
+['a', 3, 2, 1, 5] c d ['a', 3, 2, 1, 5]
+['a', 3, 2, 1, 5, 0, 1, 7]
+[7, 1, 0, 5, 1, 2, 3, 'a']
+[] 0
+['Apple', 'fig', 'pear']
+['fig', 'pear', 'Apple']
+['Apple', 'pear', 'fig']
+[8, 5, 2] [8, 5, 2]
+2 0 1 2 3 0
+2 1 1
+1 None 0 {'a': 1, 'b': 2} True
+1 none None {'b': 2}
+('c', 3) ('b', 2) {}
+5 5 None {'k': 5, 'n': None}
+{} 0
+{'x': 10, 'y': 2, 'z': 3, 'w': 4, 'v': 5} [('v', 5), ('w', 4), ('x', 10), ('y', 2), ('z', 3)] ['v', 'w', 'x', 'y', 'z'] [2, 3, 4, 5, 10]
+{'a': None, 'b': None} {'x': 0, 'y': 0} {0: 'v', 1: 'v'} {}
+{'k': 1} {'k': 2}
+[1, 2, 3, 4, 5] [1, 2, 3] [2, 3] [1, 2, 3]
+[3] [1, 2, 3] [1, 2, 4] True True
+True False True True True
+[1, 2, 3] True 2
+set() 0 set() {1}
+[1, 2, 3, 4, 5]
+[3, 4, 5]
+[4]
+[1, 2, 4]
+[1, 2]
+[1, 2] {1, 2} [1, 2]
+list.remove(x): x not in list
+2 is not in list
+2 is not in list
+tuple.index(x): x not in tuple
+tuple.index(x): x not in tuple
+pop from empty list
+'popitem(): dictionary is empty'
+'b'
+'pop from an empty set'
+2
+update expected at most 1 argument, got 2
+cannot convert dictionary update sequence element #0 to a sequence
+dictionary update sequence element #0 has length 3; 2 is required

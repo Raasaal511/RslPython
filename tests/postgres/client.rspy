@@ -1,0 +1,268 @@
+# Runs against a real server: `works_with_a_server` in crates/rsl_vm/src/postgres.rs puts its
+# address in place of SERVER_URL.
+import postgres
+import task
+import time
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+db = postgres.Pool("SERVER_URL", size=4, timeout=20)
+
+
+def show(work):
+    try:
+        print(work())
+    except Exception as err:
+        print(type(err).__name__ + ":", err)
+
+
+# Several statements at once; the count is that of the last one.
+db.execute("""
+    drop schema if exists rslpython_client cascade;
+    create schema rslpython_client;
+    create type rslpython_client.mood as enum ('calm', 'happy');
+    create domain rslpython_client.age as int check (value >= 0);
+    create table rslpython_client.users (
+        id serial primary key,
+        email text not null unique,
+        age rslpython_client.age,
+        tags text[] not null default '{}',
+        score float8 not null default 0,
+        extra jsonb,
+        mood rslpython_client.mood not null default 'calm'
+    );
+    create table rslpython_client.posts (
+        id serial primary key,
+        user_id int not null references rslpython_client.users (id) deferrable initially deferred
+    )
+""")
+USERS = "rslpython_client.users"
+
+print("-- rows")
+insert = f"insert into {USERS} (email, age, tags, score, extra, mood) values ($1, $2, $3, $4, $5, $6)"
+print(db.execute(insert, ["ada@x.org", 36, ["math", "a \"b\", \\c", "Ё"], 1, {"a": [1, None]}, "happy"]))
+print(db.value(insert + " returning id", ["bob@x.org", None, [], 2.5, None, "calm"]))
+print(db.query(f"select * from {USERS} order by id"))
+print(db.one(f"select id, email from {USERS} where id = $1", [2]))
+print(db.one(f"select id from {USERS} where id = $1", [100]), db.value("select null::int"))
+print(db.query(f"select id from {USERS} where id = any($1) order by id desc", [[1, 2, 3]]))
+print(db.query(f"select id from {USERS} where false"))
+
+
+@dataclass
+class User:
+    id: int
+    email: str
+    age: int | None
+    tags: list[str]
+    score: float = 0.0
+
+
+print("-- classes")
+users: list[User] = db.query(f"select * from {USERS} order by id", type=User)
+print(users)
+print(db.one(f"select * from {USERS} where id = $1", [1], User).tags[1])
+print(db.one(f"select * from {USERS} where id = 0", type=User))
+print(db.value(f"select array_agg(id order by id) from {USERS}", type=list[int]))
+show(lambda: db.query("select 1 as id, 'x' as email, 'y' as age, '{}'::text[] as tags", type=User))
+show(lambda: db.query("select 1 as id", type=User))
+show(lambda: db.query("select 1", type=postgres))
+
+print("-- types")
+row = db.one("""
+    select true as b, 1::int2 as i2, -2::int4 as i4, 9223372036854775807 as i8,
+        1.5::float4 as f4, 'NaN'::float8 as nan, 'c'::char(3) as c, 'v'::varchar as v,
+        '12345.6789000'::numeric as num, '-0.00001'::numeric as small, 1e20::numeric as large,
+        'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid as uuid,
+        '2024-02-29'::date as d, '0044-03-15 BC'::date::text as bc,
+        '23:59:59.5'::time as t, '1969-12-31 23:59:59.000001'::timestamp as ts,
+        '2026-12-19 12:00:00+03'::timestamptz as tz,
+        '2 days -3 hours 0.5 seconds'::interval as i, '\\x00ff5c27'::bytea as bytes,
+        '{2024-02-29,null}'::date[] as dates,
+        '[1, {"a": "é"}]'::json as j, '3'::jsonb as jb,
+        '{{1,2},{3,null}}'::int[] as nested, '{}'::int[] as empty
+""")
+for name, value in row.items():
+    print(name, repr(value))
+# What was read can be sent back.
+for name, kind in [("num", "numeric"), ("uuid", "uuid"), ("d", "date"), ("ts", "timestamp"),
+                   ("tz", "timestamptz"), ("t", "time"), ("nested", "int[]"),
+                   ("i", "interval"), ("bytes", "bytea"), ("dates", "date[]")]:
+    assert db.value(f"select $1::{kind}", [row[name]]) == row[name], name
+for days in range(-730119, 2921940, 9777):
+    row = db.one("select d, d::text as text from (select '2000-01-01'::date + $1::int as d) as t", [days])
+    assert str(row["d"]) == row["text"] and row["d"] == date(2000, 1, 1) + timedelta(days=days), days
+for hours in [-9.5, 0, 0.000001, 24, 5000.25]:
+    delta = timedelta(hours=hours)
+    assert db.value("select $1::interval", [delta]) == delta, hours
+    assert db.value("select extract(epoch from $1::interval)::float8", [delta]) == delta.total_seconds(), hours
+berlin = datetime(2024, 7, 1, 12, tzinfo=ZoneInfo("Europe/Berlin"))
+print(db.value("select $1::timestamptz", [berlin]), db.value("select $1::timestamptz", [berlin]) == berlin)
+print(db.value("select $1::timestamptz::text", ["2024-07-01 12:00+05"]) is not None)
+print(db.value("select $1::timestamptz", [datetime(1, 1, 1, tzinfo=UTC)]), db.value("select $1::timestamp", [datetime.max]))
+print(db.value("select $1::bytea", [bytes(range(256))]) == bytes(range(256)), db.value("select length($1::bytea)", [b""]))
+print(db.value("select $1::jsonb", [{"at": date(2024, 1, 1)}]))
+
+
+@dataclass
+class Visit:
+    at: datetime
+    day: date
+    left: timedelta
+    photo: bytes | None
+
+
+print(db.one("select '2024-01-01T10:00Z'::timestamptz as at, '2024-01-01'::date as day, '1 hour'::interval as left, null::bytea as photo", type=Visit))
+for number in ["0", "0.10", "10000", "99999999.9999", "-0.00010001", "123456789012345678901234567890.5", "NaN"]:
+    assert db.value("select $1::numeric", [number]) == number, number
+print(db.value("select $1::jsonb", [{"text": "quote \" and \\"}]))
+print(db.value("select $1::jsonb", [User(7, "c", None, [])]))
+print(db.value("select $1::float8", [float("inf")]), db.value("select $1::numeric", [0.1]))
+
+print("-- errors")
+try:
+    db.execute(insert, ["ada@x.org", 1, [], 0, None, "calm"])
+except postgres.PostgresError as err:
+    print(err)
+    print(err.code, err.constraint, err.table, err.column, err.detail)
+show(lambda: db.query("selec 1"))
+show(lambda: db.query("select $1::int", ["1"]))
+show(lambda: db.query("select $1::int", [True]))
+show(lambda: db.query("select $1::int[]", [5]))
+show(lambda: db.query("select $1::int[]", [["a"]]))
+show(lambda: db.query("select $1::int2", [100000]))
+show(lambda: db.query("select $1::text", []))
+show(lambda: db.query("select 1 as a, 2 as a"))
+show(lambda: db.query("select '1 month'::interval as i"))
+show(lambda: db.query("select 'infinity'::date as d"))
+show(lambda: db.query("select '0044-03-15 BC'::timestamp as ts"))
+show(lambda: db.query("select '24:00'::time as t"))
+show(lambda: db.query("select '1.1.1.1'::inet as ip"))
+show(lambda: db.query("select $1::timestamptz", [datetime(2024, 1, 1)]))
+show(lambda: db.query("select $1::timestamp", [datetime(2024, 1, 1, tzinfo=UTC)]))
+show(lambda: db.query("select $1::date", [datetime(2024, 1, 1)]))
+show(lambda: db.query("select $1::interval", [5]))
+show(lambda: db.query("select $1::bytea", ["text"]))
+show(lambda: db.execute(insert, ["old@x.org", -1, [], 0, None, "calm"]))
+
+print("-- transactions")
+count = lambda: db.value(f"select count(*) from {USERS}")
+add = f"insert into {USERS} (email) values ($1)"
+
+
+def broken():
+    with db.transaction() as tx:
+        tx.execute(add, ["lost@x.org"])
+        print(tx.value(f"select count(*) from {USERS}"), count())
+        raise ValueError("stop")
+
+
+show(broken)
+print(count())
+with db.transaction(isolation="serializable") as tx:
+    tx.execute(add, ["kept@x.org"])
+    print(tx.value("show transaction_isolation"))
+    try:
+        with tx.transaction() as inner:
+            inner.execute(add, ["inner@x.org"])
+            inner.execute(add, ["kept@x.org"])
+    except postgres.PostgresError as err:
+        print(err.code)
+    with tx.transaction() as inner:
+        with inner.transaction() as deepest:
+            deepest.execute(add, ["deep@x.org"])
+print(count())
+show(lambda: tx.query("select 1"))
+
+
+def swallowed():
+    with db.transaction() as tx:
+        tx.execute(add, ["silent@x.org"])
+        try:
+            tx.execute("select nothing")
+        except postgres.PostgresError:
+            pass
+
+
+show(swallowed)
+
+
+def deferred():
+    with db.transaction() as tx:
+        tx.execute("insert into rslpython_client.posts (user_id) values (1000)")
+
+
+show(deferred)
+with db.transaction() as tx:
+    show(lambda: tx.execute("commit"))
+    show(lambda: task.run(lambda: tx.value("select 1")))
+print(count())
+
+
+def early():
+    with db.transaction() as tx:
+        tx.execute(add, ["early@x.org"])
+        return "returned"
+
+
+print(early(), count())
+
+print("-- many")
+print(db.execute_many(add, [[f"many{n}@x.org"] for n in range(1200)]), count())
+show(lambda: db.execute_many(add, [["new@x.org"], ["ada@x.org"], ["newer@x.org"]]))
+print(count())
+
+print("-- stale plans")
+db.execute("create table rslpython_client.t (a int)")
+db.execute("insert into rslpython_client.t values ($1)", [1])
+print(db.query("select * from rslpython_client.t"))
+db.execute("alter table rslpython_client.t add b text default 'b'")
+print(db.query("select * from rslpython_client.t"))
+
+print("-- pool")
+backends = lambda: db.value("select count(*) from pg_stat_activity where application_name = 'rslpython' and query like '%rslpython_pool%'")
+
+
+def nap(n):
+    db.execute("select pg_sleep(0.1) -- rslpython_pool")
+    return n
+
+
+print(task.map(nap, list(range(12))), backends() <= 4)
+one = postgres.Pool("SERVER_URL", size=1, timeout=1)
+with one.transaction() as tx:
+    show(lambda: one.query("select 1"))
+started = time.perf_counter()
+show(lambda: one.query("select pg_sleep(30) -- rslpython_cancel"))
+print(time.perf_counter() - started < 5, one.value("select 1"))
+time.sleep(0.3)
+print(db.value("select count(*) from pg_stat_activity where state = 'active' and query like 'select pg_sleep(30) -- rslpython_cancel'"))
+# A connection that the server closed is replaced.
+pid = one.value("select pg_backend_pid()")
+db.execute(f"select pg_terminate_backend({pid})")
+time.sleep(0.2)
+print(one.value("select 2"))
+one.close()
+
+
+async def load(id):
+    async with db.transaction() as tx:
+        async with tx.transaction() as inner:
+            return await inner.one(f"select email from {USERS} where id = $1", [id])
+
+
+async def forgets():
+    db.execute(f"delete from {USERS}")
+
+
+async def blocks():
+    with db.transaction() as tx:
+        pass
+
+
+print("-- async")
+print(load(1))
+show(lambda: forgets())
+show(lambda: blocks())
+db.execute("drop schema rslpython_client cascade")

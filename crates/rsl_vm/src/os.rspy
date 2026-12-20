@@ -1,0 +1,122 @@
+"""Operating system interface that follows the module of Python.
+
+import os
+
+os.environ["MODE"] = "test"
+print(os.getenv("MODE"), os.getpid())
+
+The native parts are in `_os`. Changes of the environment stay inside the process and are seen by
+every thread.
+"""
+
+import _os
+import fs as _fs
+import os.path as path
+
+sep = _os.sep
+linesep = _os.linesep
+name = _os.name
+getpid = _os.getpid
+getcwd = _os.getcwd
+cpu_count = _os.cpu_count
+
+remove = _fs.remove
+unlink = _fs.remove
+
+
+def listdir(path="."):
+    return _fs.list_dir(path)
+
+
+def mkdir(path):
+    _fs.make_dir(path, False)
+
+
+def makedirs(name, exist_ok=False):
+    if not exist_ok and _fs.exists(name):
+        raise FileExistsError(f"[Errno 17] File exists: {name!r}")
+    _fs.make_dir(name)
+
+
+def rmdir(path):
+    _fs.remove_dir(path)
+
+
+def rename(src, dst):
+    _fs.rename(src, dst)
+
+
+replace = rename
+
+_MISSING = object()
+
+
+class _Environ:
+    def __getitem__(self, key):
+        value = _os.get(key)
+        if value is None:
+            raise KeyError(key)
+        return value
+
+    def __setitem__(self, key, value):
+        _os.put(key, value)
+
+    def __delitem__(self, key):
+        if _os.get(key) is None:
+            raise KeyError(key)
+        _os.remove(key)
+
+    def __contains__(self, key):
+        return isinstance(key, str) and _os.get(key) is not None
+
+    def __iter__(self):
+        return iter(_os.names())
+
+    def __len__(self):
+        return len(_os.names())
+
+    def __repr__(self):
+        return "environ(" + repr(self.copy()) + ")"
+
+    def get(self, key, default=None):
+        value = _os.get(key) if isinstance(key, str) else None
+        return default if value is None else value
+
+    def setdefault(self, key, default=None):
+        value = _os.get(key)
+        if value is None:
+            _os.put(key, default)
+            return default
+        return value
+
+    def pop(self, key, default=_MISSING):
+        value = _os.get(key) if isinstance(key, str) else None
+        if value is None:
+            if default is _MISSING:
+                raise KeyError(key)
+            return default
+        _os.remove(key)
+        return value
+
+    def update(self, other):
+        for key, value in dict(other).items():
+            _os.put(key, value)
+
+    def keys(self):
+        return _os.names()
+
+    def values(self):
+        return [_os.get(key) for key in _os.names()]
+
+    def items(self):
+        return [(key, _os.get(key)) for key in _os.names()]
+
+    def copy(self):
+        return {key: _os.get(key) for key in _os.names()}
+
+
+environ = _Environ()
+
+
+def getenv(key, default=None):
+    return environ.get(key, default)

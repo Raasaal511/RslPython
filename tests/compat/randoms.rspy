@@ -1,0 +1,148 @@
+import random
+
+MASK = 1000000007
+
+
+def digest(values):
+    total = 0
+    for v in values:
+        total = (total * 1000003 + v) % MASK
+    return total
+
+
+def show(label, rng):
+    first = rng.random()
+    bits = rng.getrandbits(32)
+    number = rng.randint(-50, 50)
+    floats = [int(rng.random() * 1000000000) for i in range(2000)]
+    ints = [rng.randrange(1000) for i in range(2000)]
+    wide = [rng.getrandbits(70) % 1000003 for i in range(500)]
+    print(label, first, bits, number, digest(floats), digest(ints), digest(wide))
+
+
+seeds = [0, 1, 2, 42, -7, 123456789, 2**31, 2**32, 2**32 - 1, 2**33 + 5, 2**64, 2**64 + 1, 2**100, -(2**200), True, False]
+for seed in seeds:
+    show(f"int {seed}", random.Random(seed))
+
+texts = ["", "a", "abc", "hello world", "h\u00e9llo", "\u4e2d\u6587", "x" * 100, "\x00\x00"]
+for seed in texts:
+    show(f"str {len(seed)} {seed[:5]!r}", random.Random(seed))
+
+blobs = [b"", b"a", b"abc", b"\x00\x00abc", b"\x00" * 10, bytes(range(200))]
+for seed in blobs:
+    show(f"bytes {len(seed)} {seed[:5]!r}", random.Random(seed))
+
+floats = [0.0, 1.5, -2.25, 1e300, 5e-324, 1e-5, 3.14159, 100.0, 1e16, 0.1, -0.0, float("inf"), float("-inf")]
+for seed in floats:
+    show(f"float {seed}", random.Random(seed))
+
+# The module functions and a seeded instance agree.
+random.seed(2024)
+rng = random.Random(2024)
+print(random.random() == rng.random(), random.randint(1, 6) == rng.randint(1, 6), random.getrandbits(5) == rng.getrandbits(5))
+random.seed("same")
+a = [random.random() for i in range(5)]
+random.seed("same")
+b = [random.random() for i in range(5)]
+print(a == b, a)
+
+# Integers
+r = random.Random(99)
+print([r.randrange(10) for i in range(20)])
+print([r.randrange(5, 50, 3) for i in range(20)])
+print([r.randrange(100, 0, -7) for i in range(20)])
+print([r.randrange(-10, 10) for i in range(20)])
+print([r.randrange(2**70) % 1000 for i in range(10)])
+print([r.randrange(-(2**70), 2**70, 2**68) // 2**68 for i in range(10)])
+print([r.randrange(2**64 - 5, 2**64 + 5) - 2**64 for i in range(10)])
+print([r.randrange(-(2**63), 2**63 - 1) % 1000 for i in range(10)])
+print([r.randint(1, 1) for i in range(3)], [r.randint(0, 2**63 - 1) % 1000 for i in range(5)])
+print([r.randint(-3, 3) for i in range(30)])
+print(r.getrandbits(0), r.getrandbits(1), r.getrandbits(31), r.getrandbits(32), r.getrandbits(33), r.getrandbits(63), r.getrandbits(64), r.getrandbits(65), r.getrandbits(128), r.getrandbits(200))
+print(r.randbytes(0), r.randbytes(1), r.randbytes(3), r.randbytes(4), r.randbytes(5), r.randbytes(13))
+
+# Sequences
+r = random.Random(5)
+seq = list(range(20))
+print([r.choice(seq) for i in range(10)], r.choice("abcdef"), r.choice((1, 2, 3)), r.choice(range(5, 100)))
+x = list(range(30))
+r.shuffle(x)
+print(x)
+x = ["a", "b"]
+r.shuffle(x)
+r.shuffle([])
+r.shuffle([1])
+print(x)
+print(r.sample(range(100), 10), r.sample("abcdef", 3), r.sample([1, 2, 3], 3), r.sample(list(range(1000)), 8), r.sample(range(10**6), 30))
+print(r.sample([1, 2, 3, 4], 0), r.sample(list(range(40)), 40)[:5], r.sample(["red", "blue"], counts=[4, 2], k=5))
+print(r.sample(range(100), 50) == r.sample(range(100), 50))
+print(r.choices(range(10), k=8), r.choices("abc", [1, 2, 3], k=10), r.choices("abc", cum_weights=[1, 3, 10], k=10), r.choices([5, 6, 7]))
+print(digest(r.choices(range(100), k=3000)), digest(r.sample(range(5000), 1000)))
+
+# Distributions
+r = random.Random(11)
+print(r.uniform(1, 5), r.uniform(-1.5, 1.5), r.triangular(), r.triangular(0, 10, 3), r.triangular(5, 5), r.triangular(0, 1, 0.9))
+print(r.gauss(), r.gauss(10, 2), r.gauss(0, 1), r.normalvariate(), r.normalvariate(5, 0.5), r.lognormvariate(0, 1))
+print(r.expovariate(), r.expovariate(0.1), r.expovariate(-3), r.vonmisesvariate(1, 4), r.vonmisesvariate(0, 0))
+print(r.gammavariate(0.5, 1), r.gammavariate(1, 2), r.gammavariate(2.5, 1), r.gammavariate(10, 0.1), r.betavariate(2, 3), r.paretovariate(3), r.weibullvariate(1, 1.5))
+print(digest([int(r.gauss() * 1000000) for i in range(2000)]), digest([int(r.normalvariate() * 1000000) for i in range(500)]))
+print(digest([int(r.expovariate(1.5) * 1000000) for i in range(2000)]), digest([int(r.gammavariate(3, 2) * 1000000) for i in range(500)]))
+
+# State
+r = random.Random(77)
+r.random()
+state = r.getstate()
+first = [r.random() for i in range(5)]
+r.setstate(state)
+print(first == [r.random() for i in range(5)], state[0], len(state[1]), state[1][:2], state[1][-1], state[2])
+r.gauss()
+print(r.getstate()[2] is not None)
+other = random.Random()
+other.setstate(state)
+print(other.random() == first[0])
+
+# Errors
+def attempt(function, *args, **kwargs):
+    try:
+        print(function(*args, **kwargs))
+    except Exception as error:
+        print(type(error).__name__, error)
+
+
+r = random.Random(1)
+attempt(r.randrange, 0)
+attempt(r.randrange, -5)
+attempt(r.randrange, 5, 5)
+attempt(r.randrange, 10, 0)
+attempt(r.randrange, 1, 10, 0)
+attempt(r.randrange, 1, 10, -1)
+attempt(r.randrange, 10, 1, 1)
+attempt(r.randrange, 1.5)
+attempt(r.randrange, 1, 2.5)
+attempt(r.randrange, 5, None, 2)
+attempt(r.randrange, "a")
+attempt(r.randint, 5, 4)
+attempt(r.randint, 1.5, 3)
+attempt(r.randint, 1, 3.5)
+attempt(r.choice, [])
+attempt(r.choice, "")
+attempt(r.sample, [1, 2], 3)
+attempt(r.sample, [1, 2], -1)
+attempt(r.sample, {1, 2, 3}, 2)
+attempt(r.sample, {"a": 1}, 1)
+attempt(r.choices, [1, 2], [1], k=2)
+attempt(r.choices, [1, 2], [0, 0], k=2)
+attempt(r.choices, [1, 2], [1, 1], cum_weights=[1, 2], k=2)
+attempt(r.choices, [1, 2], 5)
+attempt(r.choices, [], k=0)
+attempt(r.getrandbits, -1)
+attempt(r.randbytes, -1)
+attempt(r.seed, [1, 2])
+attempt(r.seed, {})
+attempt(r.gammavariate, 0, 1)
+attempt(r.gammavariate, 1, -1)
+attempt(r.setstate, (3, (1, 2), None))
+attempt(r.setstate, (2, (1, 2), None))
+attempt(r.sample, [1, 2, 3], 2, counts=[1, 1])
+attempt(r.sample, [1, 2, 3], 2, counts=[0, 0, 0])
+attempt(r.sample, [1, 2, 3], 2, counts=[1.5, 1, 1])

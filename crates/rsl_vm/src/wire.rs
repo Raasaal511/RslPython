@@ -8,17 +8,19 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ::bytes::Bytes;
 use num_bigint::BigInt;
-use rsl_bytecode::Op;
+use rsl_bytecode::{Op, Type};
 
+use crate::datetime::Moment;
 use crate::dict::Dict;
 use crate::error::{Result, type_error};
-use crate::http::ClientState;
+use crate::http::{Shared, host_value};
 use crate::interp::{Namespace, Vm, bind_method};
 use crate::modules::Output;
 use crate::value::{
-    BuiltinType, Class, Descriptor, DescriptorKind, Function, Instance, Linked, ModuleKind, Native,
-    Range, Sym, Value,
+    BuiltinType, Class, DataField, Descriptor, DescriptorKind, Field, Function, Generic, Instance,
+    Linked, ModuleKind, Native, Range, Sym, Value,
 };
 
 /// Reference inside a snapshot.
@@ -40,6 +42,8 @@ enum Node {
     Pending,
     Big(BigInt),
     Str(String),
+    Bytes(Bytes),
+    Moment(Moment),
     List(Vec<Item>),
     Tuple(Vec<Item>),
     Dict(Vec<(Item, Item)>),
@@ -60,11 +64,16 @@ enum Node {
         bases: Vec<Item>,
         members: Vec<(Sym, Item)>,
         fields: Vec<Sym>,
+        declared: Vec<Field>,
+        frozen: bool,
+        data: Option<Vec<DataField>>,
+        namespace: usize,
     },
+    Generic(Option<BuiltinType>, Vec<Item>),
     Instance(Item, Vec<Item>),
     NativeModule(String),
     UserModule(String, usize),
-    Client(ClientState),
+    Host(Shared),
 }
 
 /// Value that can be sent to another thread.
@@ -72,6 +81,8 @@ enum Node {
 pub struct Snapshot {
     nodes: Vec<Node>,
     roots: Vec<Item>,
+    /// The module `logging`, so that its settings apply to every worker.
+    logging: Option<Item>,
     /// Global slots used by reachable functions.
     globals: Vec<(usize, Item)>,
     namespaces: Vec<Namespace>,
@@ -106,7 +117,10 @@ impl Snapshot {
             globals: HashMap::new(),
         };
         let roots = packer.items(values)?;
+        let logging = vm.and_then(|vm| vm.modules.get("logging"));
+        let logging = logging.map(|module| packer.item(module)).transpose()?;
         Ok(Self {
+            logging,
             nodes: packer.nodes,
             roots,
             globals: packer.globals.into_iter().collect(),
@@ -131,6 +145,9 @@ impl Snapshot {
         vm.search_paths.clone_from(&self.search_paths);
         let mut unpacker = Unpacker::new(self, Some(&mut vm));
         let roots = self.roots.iter().map(|root| unpacker.item(*root)).collect();
+        if let Some(module) = self.logging {
+            unpacker.item(module);
+        }
         let globals: Vec<(usize, Value)> = self
             .globals
             .iter()
@@ -178,6 +195,12 @@ impl Packer<'_> {
             Value::Str(text) => {
                 self.node(Rc::as_ptr(text).addr(), |_| Ok(Node::Str(text.to_string())))
             }
+            Value::Bytes(bytes) => self.node(Rc::as_ptr(bytes).addr(), |_| {
+                Ok(Node::Bytes(Bytes::clone(bytes)))
+            }),
+            Value::Moment(moment) => self.node(Rc::as_ptr(moment).addr(), |_| {
+                Ok(Node::Moment(moment.as_ref().clone()))
+            }),
             Value::List(items) => self.node(Rc::as_ptr(items).addr(), |this| {
                 this.items(&items.borrow()).map(Node::List)
             }),
@@ -248,6 +271,9 @@ impl Packer<'_> {
                 ))
             }),
             Value::Class(class) => self.node(Rc::as_ptr(class).addr(), |this| this.class(class)),
+            Value::Generic(generic) => self.node(Rc::as_ptr(generic).addr(), |this| {
+                Ok(Node::Generic(generic.base, this.items(&generic.args)?))
+            }),
             Value::Instance(instance) => self.node(Rc::as_ptr(instance).addr(), |this| {
                 Ok(Node::Instance(
                     this.item(&Value::Class(Rc::clone(&instance.class)))?,
@@ -267,8 +293,11 @@ impl Packer<'_> {
                 Ok(Node::UserModule(module.name.clone(), namespace))
             }),
             Value::Host(object) => self.node(Rc::as_ptr(object).addr(), |_| {
-                object.client().map(Node::Client).ok_or_else(|| {
-                    type_error(format!("cannot send `{}` to another worker", object.kind()))
+                object.shared().map(Node::Host).ok_or_else(|| {
+                    type_error(format!(
+                        "cannot send `{}` to another worker",
+                        object.kind().name()
+                    ))
                 })
             }),
             value => Err(type_error(format!(
@@ -286,6 +315,17 @@ impl Packer<'_> {
             return Ok(Node::BuiltinClass(name));
         }
         let bases: Vec<Value> = class.bases.iter().cloned().map(Value::Class).collect();
+        // JSON of a data class may need the classes that its fields name.
+        let mut names = Vec::new();
+        for field in class.fields.borrow().iter() {
+            class_names(&field.ty, &mut names);
+        }
+        for name in names {
+            let namespace = class.namespace.get();
+            if let Some(slot) = self.vm.and_then(|vm| vm.class_slot(namespace, &name)) {
+                self.global(slot)?;
+            }
+        }
         // Copied first, because describing a member may look at the class again.
         #[allow(clippy::needless_collect)]
         let members: Vec<(Sym, Value)> = class
@@ -302,6 +342,10 @@ impl Packer<'_> {
                 .map(|(name, value)| Ok((name, self.item(&value)?)))
                 .collect::<Result<_>>()?,
             fields: class.layout.borrow().names.clone(),
+            declared: class.fields.borrow().clone(),
+            frozen: class.frozen.get(),
+            data: class.data.borrow().as_ref().map(|data| data.to_vec()),
+            namespace: class.namespace.get(),
         })
     }
 
@@ -331,6 +375,24 @@ impl Packer<'_> {
         let item = self.item(&value)?;
         self.globals.insert(slot, item);
         Ok(())
+    }
+}
+
+/// Collects the classes that a type mentions.
+fn class_names(ty: &Type, out: &mut Vec<String>) {
+    match ty {
+        Type::Class(name) => out.push(name.clone()),
+        Type::ListOf(item) | Type::SetOf(item) | Type::TupleAll(item) => class_names(item, out),
+        Type::DictOf(pair) => {
+            class_names(&pair.0, out);
+            class_names(&pair.1, out);
+        }
+        Type::TupleOf(types) | Type::Union(types) => {
+            for ty in types {
+                class_names(ty, out);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -378,6 +440,8 @@ impl<'a> Unpacker<'a> {
             Node::Pending => Value::None,
             Node::Big(number) => Value::big(number.clone()),
             Node::Str(text) => Value::str(text.as_str()),
+            Node::Bytes(bytes) => Value::Bytes(Rc::new(bytes.clone())),
+            Node::Moment(moment) => Value::Moment(Rc::new(moment.clone())),
             Node::Range(range) => Value::Range(Rc::new(*range)),
             Node::Tuple(items) => Value::tuple(self.items(items)),
             Node::List(items) => {
@@ -417,6 +481,10 @@ impl<'a> Unpacker<'a> {
                 cells,
                 owner,
             } => return self.function(index, linked, defaults, cells, *owner),
+            Node::Generic(base, args) => Value::Generic(Rc::new(Generic {
+                base: *base,
+                args: self.items(args),
+            })),
             Node::Method(receiver, function) => {
                 let receiver = self.item(*receiver);
                 bind_method(receiver, self.item(*function))
@@ -435,7 +503,27 @@ impl<'a> Unpacker<'a> {
                 bases,
                 members,
                 fields,
-            } => return self.class(index, name, bases, members, fields),
+                declared,
+                frozen,
+                data,
+                namespace,
+            } => {
+                if let Some(class) = self.class(index, name, bases, declared) {
+                    for field in fields {
+                        class.slot(*field);
+                    }
+                    for (name, member) in members {
+                        let member = self.item(*member);
+                        if let Some(vm) = &mut self.vm {
+                            vm.set_member(&class, *name, member);
+                        }
+                    }
+                    class.frozen.set(*frozen);
+                    *class.data.borrow_mut() = data.clone().map(Rc::new);
+                    class.namespace.set(*namespace);
+                }
+                return;
+            }
             Node::Instance(class, fields) => {
                 let Value::Class(class) = self.item(*class) else {
                     return;
@@ -458,7 +546,7 @@ impl<'a> Unpacker<'a> {
                 }
                 module
             }
-            Node::Client(client) => crate::http::client_value(client.clone()),
+            Node::Host(shared) => host_value(shared.clone()),
         };
         self.built[index] = value;
     }
@@ -507,22 +595,14 @@ impl<'a> Unpacker<'a> {
         index: usize,
         name: &str,
         bases: &[Item],
-        members: &[(Sym, Item)],
-        fields: &[Sym],
-    ) {
+        declared: &[Field],
+    ) -> Option<Rc<Class>> {
         let bases = self.items(bases);
-        let Some(Ok(class)) = self.vm.as_mut().map(|vm| vm.make_class(name, &bases)) else {
-            return;
-        };
+        let class = self.vm.as_mut()?.make_class(name, &bases).ok()?;
+        for field in declared {
+            class.declare(field.clone());
+        }
         self.built[index] = Value::Class(Rc::clone(&class));
-        for field in fields {
-            class.layout.borrow_mut().add(*field);
-        }
-        for (name, member) in members {
-            let member = self.item(*member);
-            if let Some(vm) = &mut self.vm {
-                vm.set_member(&class, *name, member);
-            }
-        }
+        Some(class)
     }
 }
